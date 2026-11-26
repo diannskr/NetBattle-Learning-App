@@ -881,9 +881,9 @@ class HomeScreen extends StatefulWidget {
   final Color themeColor;
 
   const HomeScreen({
-    super.key, 
-    required this.studentName, 
-    required this.studentEmail, 
+    super.key,
+    required this.studentName,
+    required this.studentEmail,
     this.mascotImagePath,
     this.themeColor = const Color(0xFF6C63FF),
   });
@@ -912,19 +912,31 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF6F5F2),
       appBar: AppBar(
         title: Row(
           children: const [
             Icon(Icons.code, color: Colors.amber, size: 28),
             SizedBox(width: 8),
-            Text('NetBattle Code Arena', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2D3142))),
+            Text(
+              'NetBattle Code Arena',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF2D3142),
+              ),
+            ),
           ],
         ),
         backgroundColor: Colors.white,
         elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
-            icon: Icon(Icons.account_circle, color: widget.themeColor, size: 32),
+            icon: Icon(
+              Icons.account_circle,
+              color: widget.themeColor,
+              size: 32,
+            ),
             onPressed: () {
               Navigator.push(
                 context,
@@ -956,41 +968,86 @@ class _HomeScreenState extends State<HomeScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                gradient: LinearGradient(colors: [widget.themeColor, widget.themeColor.withValues(alpha: 0.75)]),
+                gradient: LinearGradient(
+                  colors: [
+                    widget.themeColor,
+                    widget.themeColor.withValues(alpha: 0.75),
+                  ],
+                ),
                 borderRadius: BorderRadius.circular(22),
               ),
               child: Row(
                 children: [
+                  // FOTO PROFIL MASKOT BERBENTUK LINGKARAN
                   Container(
-                    width: 65,
-                    height: 65,
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(16)),
-                    child: widget.mascotImagePath != null
-                        ? Image.asset(widget.mascotImagePath!, fit: BoxFit.contain, errorBuilder: (c, e, s) => const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 36))
-                        : const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 36),
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.25),
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: ClipOval(
+                      child: Container(
+                        width: 62,
+                        height: 62,
+                        color: Colors.white,
+                        child: widget.mascotImagePath != null &&
+                                widget.mascotImagePath!.isNotEmpty
+                            ? Image.asset(
+                                widget.mascotImagePath!,
+                                fit: BoxFit.contain,
+                                errorBuilder: (c, e, s) => Icon(
+                                  Icons.smart_toy_rounded,
+                                  color: widget.themeColor,
+                                  size: 34,
+                                ),
+                              )
+                            : Icon(
+                                Icons.smart_toy_rounded,
+                                color: widget.themeColor,
+                                size: 34,
+                              ),
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_currentName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+                        Text(
+                          _currentName,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
                         const SizedBox(height: 4),
-                        Text('Level $level • $_userXP XP', style: const TextStyle(fontSize: 13, color: Colors.white70)),
+                        Text(
+                          'Level $level • $_userXP XP',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.white70,
+                          ),
+                        ),
                         const SizedBox(height: 8),
-                        LinearProgressIndicator(value: (_userXP % 300) / 300, color: Colors.amberAccent, backgroundColor: Colors.white24),
+                        LinearProgressIndicator(
+                          value: (_userXP % 300) / 300,
+                          color: Colors.amberAccent,
+                          backgroundColor: Colors.white24,
+                        ),
                       ],
                     ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.checkroom, color: Colors.white),
                     onPressed: () => Navigator.push(
-                      context, 
+                      context,
                       MaterialPageRoute(
                         builder: (context) => AvatarCustomizerScreen(
-                          username: _currentName, 
-                          email: widget.studentEmail, 
+                          username: _currentName,
+                          email: widget.studentEmail,
                           themeColor: widget.themeColor,
                         ),
                       ),
@@ -1000,13 +1057,21 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            const Text('Menu Misi Belajar Pemrograman', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF2D3142))),
+            const Text(
+              'Menu Misi Belajar Pemrograman',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF2D3142),
+              ),
+            ),
             const SizedBox(height: 14),
 
             _buildGameCard(
               context,
               title: 'Quest: Modul Materi (8 Babak)',
-              subtitle: 'Pelajari konsep mendalam & jawab checkpoint untuk membuka babak',
+              subtitle:
+                  'Pelajari konsep mendalam & jawab checkpoint untuk membuka babak',
               icon: Icons.menu_book_rounded,
               color: Colors.green,
               xp: '+150 XP/Babak',
@@ -1041,7 +1106,10 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () async {
                 final xp = await Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => CustomRoomScreen(currentUserName: _currentName)),
+                  MaterialPageRoute(
+                    builder: (context) =>
+                        CustomRoomScreen(currentUserName: _currentName),
+                  ),
                 );
                 if (xp != null && xp is int) _addXP(xp);
               },
@@ -1058,7 +1126,9 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () async {
                 final xp = await Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (context) => const QuizBattleScreen()),
+                  MaterialPageRoute(
+                    builder: (context) => const QuizBattleScreen(),
+                  ),
                 );
                 if (xp != null && xp is int) _addXP(xp);
               },
@@ -1069,9 +1139,27 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildGameCard(BuildContext context, {required String title, required String subtitle, required IconData icon, required Color color, required String xp, required VoidCallback onTap}) {
+  Widget _buildGameCard(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required String xp,
+    required VoidCallback onTap,
+  }) {
     return Container(
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 3))]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -1081,7 +1169,14 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.all(16.0),
             child: Row(
               children: [
-                Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(14)), child: Icon(icon, color: color, size: 30)),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(icon, color: color, size: 30),
+                ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -1089,12 +1184,44 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Row(
                         children: [
-                          Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF2D3142)))),
-                          Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.amber.shade100, borderRadius: BorderRadius.circular(8)), child: Text(xp, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.amber.shade900))),
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2D3142),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.amber.shade100,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              xp,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.amber.shade900,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1106,7 +1233,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
-
 // ---------------------------------------------------------------------------
 // 5. QUEST SCREEN (MENGGUNAKAN OBJEK MODEL YANG AMAN DARI ERROR)
 // ---------------------------------------------------------------------------

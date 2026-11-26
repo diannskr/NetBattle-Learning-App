@@ -354,7 +354,7 @@ class _AuthLoginScreenState extends State<AuthLoginScreen> {
 }
 
 // ---------------------------------------------------------------------------
-// 3. MASKOT AVATAR CUSTOMIZER (MODE TERANG & BOX ITEM LEBIH KECIL)
+// 3. MASKOT AVATAR CUSTOMIZER (COZY, FORMAL & COMPACT GRID)
 // ---------------------------------------------------------------------------
 class AvatarCustomizerScreen extends StatefulWidget {
   final String username;
@@ -363,9 +363,9 @@ class AvatarCustomizerScreen extends StatefulWidget {
   final Color themeColor;
 
   const AvatarCustomizerScreen({
-    super.key, 
-    required this.username, 
-    required this.email, 
+    super.key,
+    required this.username,
+    required this.email,
     this.isInitialSetup = false,
     this.themeColor = const Color(0xFF6C63FF),
   });
@@ -375,322 +375,502 @@ class AvatarCustomizerScreen extends StatefulWidget {
 }
 
 class _AvatarCustomizerScreenState extends State<AvatarCustomizerScreen> {
-  int _selectedTabCategory = 0; // 0: Topi, 1: Baju, 2: Tas
-  int _selectedHat = 0;
-  int _selectedOutfit = 0;
-  int _selectedBag = 0;
-  int _colorIndex = 0;
+  // 0: Semua (10), 1: Perempuan (5), 2: Laki-Laki (5)
+  int _selectedGenderFilter = 0;
+  int _selectedAvatarIndex = 0;
+  late int _colorIndex;
 
-  // Daftar Icon Topi / Aksesoris Kepala yang Nyambung
-  final List _hatIcons = [
-    Icons.block,                  // 0: Tanpa Topi
-    Icons.engineering,            // 1: Helm Safety/Coder
-    Icons.school,                 // 2: Topi Akademik
-    Icons.military_tech,          // 3: Topi Badge
-  ];
-
-  // Daftar Icon Baju / Kostum Utama yang Nyambung
-  final List _outfitIcons = [
-    Icons.smart_toy,              // 0: Robot Standar
-    Icons.code,                   // 1: Kostum Coder
-    Icons.laptop_mac,             // 2: Kostum Developer
-    Icons.security,               // 3: Kostum Keamanan Sistem
-  ];
-
-  // Daftar Icon Tas Punggung yang Nyambung
-  final List _bagIcons = [
-    Icons.block,                  // 0: Tanpa Tas
-    Icons.backpack,               // 1: Tas Ransel Laptop
-    Icons.work,                // 2: Tas Kantor
+  // 10 maskot: 5 Perempuan & 5 Laki-Laki
+  final List _avatarOptions = [
+    {'name': 'Cewek 1', 'gender': 'female', 'path': 'assets/avatars/1.png'},
+    {'name': 'Cewek 2', 'gender': 'female', 'path': 'assets/avatars/2.png'},
+    {'name': 'Cewek 3', 'gender': 'female', 'path': 'assets/avatars/3.png'},
+    {'name': 'Cewek 4', 'gender': 'female', 'path': 'assets/avatars/4.png'},
+    {'name': 'Cewek 5', 'gender': 'female', 'path': 'assets/avatars/5.png'},
+    {'name': 'Cowok 1', 'gender': 'male', 'path': 'assets/avatars/6.png'},
+    {'name': 'Cowok 2', 'gender': 'male', 'path': 'assets/avatars/7.png'},
+    {'name': 'Cowok 3', 'gender': 'male', 'path': 'assets/avatars/8.png'},
+    {'name': 'Cowok 4', 'gender': 'male', 'path': 'assets/avatars/9.png'},
+    {'name': 'Cowok 5', 'gender': 'male', 'path': 'assets/avatars/10.png'},
   ];
 
   final List _themeColors = [
     {'name': 'Cyber Indigo', 'color': const Color(0xFF6C63FF)},
-    {'name': 'Blaze Orange', 'color': Colors.orange},
-    {'name': 'Matrix Green', 'color': const Color(0xFF00B09B)},
-    {'name': 'Royal Purple', 'color': const Color(0xFF8E2DE2)},
-    {'name': 'Ruby Red', 'color': const Color(0xFFE53935)},
+    {'name': 'Blaze Orange', 'color': const Color(0xFFE67E22)},
+    {'name': 'Matrix Green', 'color': const Color(0xFF1E8E6E)},
+    {'name': 'Royal Purple', 'color': const Color(0xFF7B4FD6)},
+    {'name': 'Ruby Red', 'color': const Color(0xFFD64545)},
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    int foundIdx = 0;
+    for (int i = 0; i < _themeColors.length; i++) {
+      if ((_themeColors[i]['color'] as Color) == widget.themeColor) {
+        foundIdx = i;
+        break;
+      }
+    }
+    _colorIndex = foundIdx;
+  }
+
+  List _getFilteredAvatars() {
+    if (_selectedGenderFilter == 1) {
+      return _avatarOptions.where((item) => item['gender'] == 'female').toList();
+    }
+    if (_selectedGenderFilter == 2) {
+      return _avatarOptions.where((item) => item['gender'] == 'male').toList();
+    }
+    return _avatarOptions;
+  }
 
   @override
   Widget build(BuildContext context) {
     Color activeColor = _themeColors[_colorIndex]['color'] as Color;
+    String selectedPath = _avatarOptions[_selectedAvatarIndex]['path'] as String;
+    String selectedName = _avatarOptions[_selectedAvatarIndex]['name'] as String;
+    List filteredList = _getFilteredAvatars();
+    double screenWidth = MediaQuery.of(context).size.width;
+    int gridColumns = screenWidth >= 700 ? 5 : 4;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F6F9), // MODE TERANG (LIGHT MODE)
+      backgroundColor: const Color(0xFFF6F5F2),
       appBar: AppBar(
-        title: Text(widget.isInitialSetup ? 'Rakit Maskot Coder' : 'Edit Avatar', style: const TextStyle(color: Color(0xFF2D3142), fontWeight: FontWeight.bold)),
+        title: Text(
+          widget.isInitialSetup ? 'Pilih Maskot Profil' : 'Pengaturan Avatar',
+          style: const TextStyle(
+            color: Color(0xFF1F2430),
+            fontWeight: FontWeight.w700,
+            fontSize: 17,
+          ),
+        ),
+        centerTitle: false,
         backgroundColor: Colors.white,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Color(0xFF2D3142)),
+        scrolledUnderElevation: 0,
+        iconTheme: const IconThemeData(color: Color(0xFF1F2430)),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(color: const Color(0xFFE9E6DF), height: 1),
+        ),
       ),
-      body: Column(
-        children: [
-          const SizedBox(height: 12),
-          Text('Coder: ${widget.username}', style: const TextStyle(fontSize: 16, color: Colors.black87, fontWeight: FontWeight.bold)),
-          
-          // PREVIEW MASKOT DI TENGAH (MODE TERANG)
-          Expanded(
-            flex: 4,
-            child: Center(
-              child: Stack(
-                alignment: Alignment.center,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
                 children: [
+                  // KARTU PREVIEW ATAS (COZY & RINGKAS, ANTI OVERFLOW)
                   Container(
-                    width: 150,
-                    height: 150,
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 14,
+                    ),
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: activeColor.withValues(alpha: 0.15),
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFE7E4DC)),
                       boxShadow: [
                         BoxShadow(
-                          color: activeColor.withValues(alpha: 0.2),
-                          blurRadius: 30,
-                          spreadRadius: 5,
-                        )
+                          color: Colors.black.withValues(alpha: 0.03),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 96,
+                              height: 96,
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFFFAF9F7),
+                                border: Border.all(
+                                  color: activeColor,
+                                  width: 2.5,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: activeColor.withValues(alpha: 0.16),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: ClipOval(
+                                child: Image.asset(
+                                  selectedPath,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return Icon(
+                                      Icons.person,
+                                      size: 44,
+                                      color: activeColor,
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    widget.username,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF1F2430),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    widget.email,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF6B7080),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: activeColor.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      'Maskot Terpilih: $selectedName',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: activeColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        const Divider(height: 1, color: Color(0xFFEFEDE7)),
+                        const SizedBox(height: 10),
+                        // PILIHAN WARNA TEMA
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            const Text(
+                              'Aksen Tema:',
+                              style: TextStyle(
+                                color: Color(0xFF5A6070),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            ...List.generate(_themeColors.length, (i) {
+                              Color c = _themeColors[i]['color'] as Color;
+                              bool isColorActive = _colorIndex == i;
+                              return GestureDetector(
+                                onTap: () {
+                                  setState(() => _colorIndex = i);
+                                  NetBattleApp.of(context).updateThemeColor(c);
+                                },
+                                child: Container(
+                                  width: 22,
+                                  height: 22,
+                                  decoration: BoxDecoration(
+                                    color: c,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: isColorActive
+                                          ? const Color(0xFF1F2430)
+                                          : Colors.white,
+                                      width: isColorActive ? 2 : 1,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                        blurRadius: 3,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
                       ],
                     ),
                   ),
-                  // Baju / Badan Utama
-                  Icon(
-                    _outfitIcons[_selectedOutfit],
-                    size: 80,
-                    color: activeColor,
+
+                  const SizedBox(height: 10),
+
+                  // FILTER KARAKTER (SEMUA / PEREMPUAN / LAKI-LAKI)
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE7E4DC)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _buildFilterTab(
+                            0,
+                            Icons.grid_view_rounded,
+                            'Semua (10)',
+                            activeColor,
+                          ),
+                        ),
+                        Expanded(
+                          child: _buildFilterTab(
+                            1,
+                            Icons.face_3_outlined,
+                            'Perempuan (5)',
+                            activeColor,
+                          ),
+                        ),
+                        Expanded(
+                          child: _buildFilterTab(
+                            2,
+                            Icons.face_outlined,
+                            'Laki-Laki (5)',
+                            activeColor,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  // Topi di atas kepala
-                  if (_selectedHat > 0)
-                    Positioned(
-                      top: 20,
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4, offset: const Offset(0, 2))],
-                          border: Border.all(color: activeColor, width: 2),
+
+                  const SizedBox(height: 10),
+
+                  // AREA SCROLL HANYA UNTUK PILIHAN GAMBAR (UKURAN KARTU PAS & JELAS)
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFE7E4DC)),
+                      ),
+                      child: GridView.builder(
+                        itemCount: filteredList.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: gridColumns,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                          childAspectRatio: 1.05,
                         ),
-                        child: Icon(
-                          _hatIcons[_selectedHat],
-                          size: 30,
-                          color: activeColor,
+                        itemBuilder: (context, index) {
+                          final item = filteredList[index];
+                          final String path = item['path'] as String;
+                          final String label = item['name'] as String;
+                          bool isSelected = selectedPath == path;
+
+                          return GestureDetector(
+                            onTap: () {
+                              int realIndex = _avatarOptions.indexWhere(
+                                (element) => element['path'] == path,
+                              );
+                              if (realIndex != -1) {
+                                setState(() {
+                                  _selectedAvatarIndex = realIndex;
+                                });
+                              }
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 140),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? activeColor.withValues(alpha: 0.08)
+                                    : const Color(0xFFFAF9F7),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? activeColor
+                                      : const Color(0xFFE6E3DC),
+                                  width: isSelected ? 2 : 1,
+                                ),
+                              ),
+                              padding: const EdgeInsets.all(6),
+                              child: Column(
+                                children: [
+                                  Expanded(
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        Image.asset(
+                                          path,
+                                          fit: BoxFit.contain,
+                                          errorBuilder:
+                                              (context, error, stackTrace) {
+                                                return Icon(
+                                                  Icons.broken_image,
+                                                  size: 24,
+                                                  color: Colors.grey.shade400,
+                                                );
+                                              },
+                                        ),
+                                        if (isSelected)
+                                          Positioned(
+                                            top: 2,
+                                            right: 2,
+                                            child: Container(
+                                              padding: const EdgeInsets.all(2),
+                                              decoration: BoxDecoration(
+                                                color: activeColor,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: const Icon(
+                                                Icons.check,
+                                                size: 10,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: isSelected
+                                          ? activeColor
+                                          : const Color(0xFF3A3F4B),
+                                      fontSize: 10,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // TOMBOL SIMPAN
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: activeColor,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 0,
+                      ),
+                      onPressed: () {
+                        Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => HomeScreen(
+                              studentName: widget.username,
+                              studentEmail: widget.email,
+                              mascotImagePath: selectedPath,
+                              themeColor: activeColor,
+                            ),
+                          ),
+                        );
+                      },
+                      child: const Text(
+                        'Simpan & Jadikan Foto Profil',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
                         ),
                       ),
                     ),
-                  // Tas di punggung
-                  if (_selectedBag > 0)
-                    Positioned(
-                      bottom: 25,
-                      right: 45,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 4)],
-                        ),
-                        child: Icon(
-                          _bagIcons[_selectedBag],
-                          size: 26,
-                          color: Colors.grey.shade700,
-                        ),
-                      ),
-                    ),
+                  ),
                 ],
               ),
             ),
           ),
-
-          // PILIHAN WARNA TEMA
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text('Warna Tema: ', style: TextStyle(color: Colors.black54, fontSize: 12, fontWeight: FontWeight.bold)),
-                ...List.generate(_themeColors.length, (i) {
-                  Color c = _themeColors[i]['color'] as Color;
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() => _colorIndex = i);
-                      NetBattleApp.of(context).updateThemeColor(c);
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: c,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: _colorIndex == i ? Colors.black87 : Colors.transparent, width: 2),
-                      ),
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-
-          // MENU KATEGORI TAB (Topi, Baju, Tas) - MODE TERANG
-          Container(
-            color: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _buildCategoryTab(0, Icons.roller_shades, 'Topi'),
-                _buildCategoryTab(1, Icons.checkroom, 'Baju'),
-                _buildCategoryTab(2, Icons.backpack, 'Tas'),
-              ],
-            ),
-          ),
-
-          // GRID PILIHAN ITEM (DIKECILKAN UKURANNYA & 4 KOLOM AGAR RAPI)
-          Expanded(
-            flex: 3,
-            child: Container(
-              color: Colors.grey.shade100,
-              padding: const EdgeInsets.all(12),
-              child: GridView.builder(
-                itemCount: _getCurrentOptionsCount(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4, // 4 Kolom agar box item lebih kecil & compact
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
-                  childAspectRatio: 1.1,
-                ),
-                itemBuilder: (context, index) {
-                  bool isSelected = _isCurrentOptionSelected(index);
-                  IconData currentIcon = _getCurrentOptionIcon(index);
-
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _setCurrentOption(index);
-                      });
-                    },
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected ? activeColor : Colors.grey.shade300,
-                          width: isSelected ? 2 : 1,
-                        ),
-                        boxShadow: [
-                          BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 4, offset: const Offset(0, 2))
-                        ],
-                      ),
-                      padding: const EdgeInsets.all(6),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            currentIcon,
-                            size: 26, // Ukuran ikon diperkecil agar proporsional dalam box kecil
-                            color: isSelected ? activeColor : Colors.grey.shade700,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            index == 0 ? 'None' : 'Item $index',
-                            style: TextStyle(
-                              color: isSelected ? activeColor : Colors.black54,
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-
-          // TOMBOL SIMPAN
-          Container(
-            padding: const EdgeInsets.all(16),
-            color: Colors.white,
-            child: SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: activeColor,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
-                onPressed: () {
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => HomeScreen(
-                        studentName: widget.username,
-                        studentEmail: widget.email,
-                        mascotImagePath: null, 
-                        themeColor: activeColor,
-                      ),
-                    ),
-                  );
-                },
-                child: const Text('SIMPAN & PAKAI AVATAR', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildCategoryTab(int categoryIndex, IconData icon, String label) {
-    bool isSelected = _selectedTabCategory == categoryIndex;
+  Widget _buildFilterTab(
+    int filterIndex,
+    IconData icon,
+    String label,
+    Color activeColor,
+  ) {
+    bool isSelected = _selectedGenderFilter == filterIndex;
     return GestureDetector(
-      onTap: () => setState(() => _selectedTabCategory = categoryIndex),
+      onTap: () => setState(() => _selectedGenderFilter = filterIndex),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF6C63FF).withValues(alpha: 0.1) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: isSelected
+              ? activeColor.withValues(alpha: 0.12)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
         ),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: isSelected ? const Color(0xFF6C63FF) : Colors.grey, size: 16),
-            const SizedBox(width: 4),
-            Text(label, style: TextStyle(color: isSelected ? const Color(0xFF6C63FF) : Colors.grey, fontWeight: FontWeight.bold, fontSize: 12)),
+            Icon(
+              icon,
+              color: isSelected ? activeColor : const Color(0xFF6B7080),
+              size: 15,
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isSelected ? activeColor : const Color(0xFF6B7080),
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  fontSize: 11.5,
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
-
-  int _getCurrentOptionsCount() {
-    if (_selectedTabCategory == 0) return _hatIcons.length;
-    if (_selectedTabCategory == 1) return _outfitIcons.length;
-    return _bagIcons.length;
-  }
-
-  bool _isCurrentOptionSelected(int index) {
-    if (_selectedTabCategory == 0) return _selectedHat == index;
-    if (_selectedTabCategory == 1) return _selectedOutfit == index;
-    return _selectedBag == index;
-  }
-
-  IconData _getCurrentOptionIcon(int index) {
-    if (_selectedTabCategory == 0) return _hatIcons[index];
-    if (_selectedTabCategory == 1) return _outfitIcons[index];
-    return _bagIcons[index];
-  }
-
-  void _setCurrentOption(int index) {
-    setState(() {
-      if (_selectedTabCategory == 0) _selectedHat = index;
-      else if (_selectedTabCategory == 1) _selectedOutfit = index;
-      else if (_selectedTabCategory == 2) _selectedBag = index;
-    });
-  }
 }
-
 // ---------------------------------------------------------------------------
 // 4. HOME SCREEN
 // ---------------------------------------------------------------------------

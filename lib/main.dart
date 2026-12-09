@@ -1566,7 +1566,9 @@ class _QuestScreenState extends State<QuestScreen> {
                             contentPadding: EdgeInsets.zero,
                             title: Text(checkpoint.options[optIdx], style: const TextStyle(fontSize: 13)),
                             value: optIdx,
+                            // ignore: deprecated_member_use
                             groupValue: selectedAnswer,
+                            // ignore: deprecated_member_use
                             onChanged: (val) {
                               setDialogState(() {
                                 selectedAnswer = val;

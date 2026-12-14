@@ -390,12 +390,19 @@ class _SplashScreenState extends State<SplashScreen> {
 // ---------------------------------------------------------------------------
 // 2. AUTH LOGIN & REGISTRASI EMAIL
 // ---------------------------------------------------------------------------
+
 class AuthLoginScreen extends StatefulWidget {
-  const AuthLoginScreen({super.key});
+  final bool initialSignUp;
+
+  const AuthLoginScreen({
+    super.key,
+    this.initialSignUp = false,
+  });
 
   @override
   State<AuthLoginScreen> createState() => _AuthLoginScreenState();
 }
+
 
 class _AuthLoginScreenState extends State<AuthLoginScreen> {
   bool _isSignUp = false;
@@ -403,6 +410,11 @@ class _AuthLoginScreenState extends State<AuthLoginScreen> {
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
   bool _isLoading = false;
+  @override
+  void initState() {
+    super.initState();
+    _isSignUp = widget.initialSignUp;
+  }
 
   @override
   void dispose() {

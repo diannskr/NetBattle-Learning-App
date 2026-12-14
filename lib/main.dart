@@ -3672,6 +3672,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isGuest =
+        FirebaseService.currentUser?.isAnonymous ?? false;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profil Pengguna', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -3699,7 +3702,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 16),
             Text(_nameController.text, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF2D3142))),
             const SizedBox(height: 4),
-            Text(widget.currentEmail, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+           Text(
+            widget.currentEmail.isNotEmpty
+                ? widget.currentEmail
+                : 'Akun Tamu • Belum terhubung dengan email',
+            style: const TextStyle(
+              fontSize: 13,
+              color: Colors.black54,
+            ),
+          ),
             const SizedBox(height: 24),
             Container(
               padding: const EdgeInsets.all(18),
@@ -3769,7 +3780,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     decoration: InputDecoration(labelText: 'Nama Lengkap', prefixIcon: const Icon(Icons.person_outline), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
                   ),
                   const SizedBox(height: 16),
-                  if (_isEditing)
+
+                  if (_isEditing && !isGuest)
                     TextField(
                       controller: _passwordController,
                       obscureText: true,
@@ -3797,25 +3809,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 28),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.red, side: const BorderSide(color: Colors.redAccent), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text('KELUAR / LOGOUT AKUN', style: TextStyle(fontWeight: FontWeight.bold)),
-                onPressed: () async {
-                  await FirebaseService.auth.signOut();
-                  if (!context.mounted) return;
-                  Navigator.pushAndRemoveUntil(
-                    context,
-                    MaterialPageRoute(builder: (context) => const AuthLoginScreen()),
-                    (route) => false,
-                  );
-                },
-              ),
+
+if (isGuest) ...[
+  const SizedBox(height: 28),
+
+  SizedBox(
+    width: double.infinity,
+    height: 50,
+    child: ElevatedButton.icon(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: widget.themeColor,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      icon: const Icon(Icons.cloud_upload_rounded),
+      label: const Text(
+        'SIMPAN PROGRES DENGAN EMAIL',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
+      onPressed: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const AuthLoginScreen(
+              initialSignUp: true,
             ),
+          ),
+        );
+      },
+    ),
+  ),
+] else ...[
+  const SizedBox(height: 28),
+
+  SizedBox(
+    width: double.infinity,
+    height: 48,
+    child: OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.red,
+        side: const BorderSide(color: Colors.redAccent),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      icon: const Icon(Icons.logout_rounded),
+      label: const Text(
+        'KELUAR / LOGOUT AKUN',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
+      onPressed: () async {
+        try {
+          await FirebaseService.auth.signOut();
+
+          if (!context.mounted) return;
+
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const AuthGate(),
+            ),
+            (route) => false,
+          );
+        } catch (error) {
+          if (!context.mounted) return;
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Gagal logout: $error'),
+            ),
+          );
+        }
+      },
+    ),
+  ),
+],
+
           ],
         ),
       ),

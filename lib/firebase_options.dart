@@ -62,7 +62,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyDauR4cniCRfKwFU9NBY1kueGAwhPRmi4I',
-    appId: '1:74707694500:android:2832b8d435a30443010731',
+    appId: '1:74707694500:android:b5fa6bffbff26a16010731',
     messagingSenderId: '74707694500',
     projectId: 'netbattlearena',
     databaseURL: 'https://netbattlearena-default-rtdb.asia-southeast1.firebasedatabase.app',

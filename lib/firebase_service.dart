@@ -40,6 +40,53 @@ class FirebaseService {
 
     return guestUser;
   }
+  
+  static Future<User> linkGuestAccount({
+    required String email,
+    required String password,
+    required String displayName,
+  }) async {
+    final guestUser = currentUser;
+
+    if (guestUser == null || !guestUser.isAnonymous) {
+      throw StateError('Sesi akun tamu tidak ditemukan.');
+    }
+
+    // Pastikan data tamu sudah tersimpan sebelum akun dihubungkan.
+    await ensureUserProfile(guestUser);
+
+    final credential = EmailAuthProvider.credential(
+      email: email.trim().toLowerCase(),
+      password: password,
+    );
+
+    // Hubungkan email ke UID akun tamu yang sudah ada.
+    final result = await guestUser.linkWithCredential(credential);
+
+    final linkedUser = result.user;
+
+    if (linkedUser == null) {
+      throw StateError('Gagal mendapatkan sesi akun setelah dihubungkan.');
+    }
+
+    final cleanName = displayName.trim();
+
+    // Perbarui identitas saja, jangan menimpa progres pengguna.
+    await updateProfile(linkedUser.uid, {
+      'displayName': cleanName,
+      'email': linkedUser.email ?? email.trim().toLowerCase(),
+    });
+
+    if (cleanName.isNotEmpty) {
+      try {
+        await linkedUser.updateDisplayName(cleanName);
+      } catch (_) {
+        // Nama di Realtime Database tetap menjadi sumber profil aplikasi.
+      }
+    }
+
+    return linkedUser;
+  }
 
 
   static DatabaseReference userRef(String uid) =>

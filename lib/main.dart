@@ -460,88 +460,174 @@ class _AuthLoginScreenState extends State<AuthLoginScreen> {
     }
   }
 
-  Future<void> _handleAuth() async {
-    final email = _emailController.text.trim().toLowerCase();
-    final password = _passwordController.text;
-    final name = _nameController.text.trim();
 
-    if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Email dan password wajib diisi!')),
-      );
-      return;
-    }
-    if (!RegExp(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$").hasMatch(email)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Format email tidak valid.')),
-      );
-      return;
-    }
-    if (_isSignUp && name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Masukkan nama lengkapmu!')),
-      );
-      return;
-    }
+Future<void> _handleAuth() async {
+  final email = _emailController.text.trim().toLowerCase();
+  final password = _passwordController.text;
+  final name = _nameController.text.trim();
 
-    setState(() => _isLoading = true);
-    try {
-      if (_isSignUp) {
-        final credential = await FirebaseService.auth.createUserWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
-        final user = credential.user;
-        if (user == null) throw StateError('Akun berhasil dibuat tetapi sesi pengguna tidak ditemukan.');
-        await FirebaseService.ensureUserProfile(user, displayName: name);
-        if (!mounted) return;
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => AvatarCustomizerScreen(
-              username: name,
-              email: email,
-              isInitialSetup: true,
-            ),
-          ),
-        );
-      } else {
-        final credential = await FirebaseService.auth.signInWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
-        final user = credential.user;
-        if (user == null) throw StateError('Sesi login tidak ditemukan.');
-        final profile = await FirebaseService.ensureUserProfile(user);
-        if (!mounted) return;
-        final themeColor = _colorFromHex(profile['themeColor']?.toString());
-        NetBattleApp.of(context).updateThemeColor(themeColor);
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => HomeScreen(
-              studentName: profile['displayName']?.toString() ?? 'Siswa Coder',
-              studentEmail: user.email ?? email,
-              mascotImagePath: profile['avatarPath']?.toString(),
-              themeColor: themeColor,
-            ),
-          ),
+  if (email.isEmpty || password.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Email dan password wajib diisi!'),
+      ),
+    );
+    return;
+  }
+
+  if (!RegExp(
+    r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$",
+  ).hasMatch(email)) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Format email tidak valid.'),
+      ),
+    );
+    return;
+  }
+
+  if (_isSignUp && name.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Masukkan nama lengkapmu!'),
+      ),
+    );
+    return;
+  }
+
+  if (password.length < 6) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Password minimal 6 karakter.'),
+      ),
+    );
+    return;
+  }
+
+  setState(() => _isLoading = true);
+
+  try {
+    if (_isSignUp) {
+      // REGISTRASI: HUBUNGKAN AKUN TAMU DENGAN EMAIL
+      final currentUser = FirebaseService.currentUser;
+
+      if (currentUser == null || !currentUser.isAnonymous) {
+        throw StateError(
+          'Sesi akun tamu tidak ditemukan. Silakan kembali ke dashboard.',
         );
       }
-    } on FirebaseAuthException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_authErrorMessage(error)), backgroundColor: Colors.redAccent),
+
+      await FirebaseService.linkGuestAccount(
+        email: email,
+        password: password,
+        displayName: name,
       );
-    } catch (error) {
+
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Terjadi kesalahan: $error'), backgroundColor: Colors.redAccent),
+        const SnackBar(
+          content: Text(
+            'Akun berhasil dibuat! Progres kamu tetap tersimpan.',
+          ),
+          backgroundColor: Colors.green,
+        ),
       );
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AuthGate(),
+        ),
+        (route) => false,
+      );
+
+    } else {
+      // LOGIN: MASUK KE AKUN EMAIL YANG SUDAH ADA
+      final currentUser = FirebaseService.currentUser;
+
+      if (currentUser?.isAnonymous == true) {
+        final shouldContinue = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Login ke akun lain?'),
+            content: const Text(
+              'Progres akun tamu tidak otomatis digabung '
+              'dengan akun email yang sudah ada. '
+              'Jika ingin mempertahankan progres tamu, '
+              'gunakan menu Daftar Akun.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext, false);
+                },
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext, true);
+                },
+                child: const Text('Lanjut Login'),
+              ),
+            ],
+          ),
+        );
+
+        if (!mounted || shouldContinue != true) return;
+      }
+
+      final credential = await FirebaseService.auth
+          .signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      final user = credential.user;
+
+      if (user == null) {
+        throw StateError('Sesi login tidak ditemukan.');
+      }
+
+      await FirebaseService.ensureUserProfile(user);
+
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AuthGate(),
+        ),
+        (route) => false,
+      );
+    }
+
+  } on FirebaseAuthException catch (error) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_authErrorMessage(error)),
+        backgroundColor: Colors.redAccent,
+      ),
+    );
+
+  } catch (error) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Terjadi kesalahan: $error'),
+        backgroundColor: Colors.redAccent,
+      ),
+    );
+
+  } finally {
+    if (mounted) {
+      setState(() => _isLoading = false);
     }
   }
+}
 
   @override
   Widget build(BuildContext context) {

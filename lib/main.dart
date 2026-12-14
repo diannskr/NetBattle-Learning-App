@@ -184,51 +184,102 @@ class FirebaseSetupScreen extends StatelessWidget {
   }
 }
 
-class AuthGate extends StatelessWidget {
+
+class _AuthSession {
+  final User user;
+  final Map<String, dynamic> profile;
+
+  const _AuthSession({
+    required this.user,
+    required this.profile,
+  });
+}
+
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: FirebaseService.auth.authStateChanges(),
-      builder: (context, authSnapshot) {
-        if (authSnapshot.connectionState == ConnectionState.waiting) {
-          return const _LoadingScreen(message: 'Memeriksa sesi akun...');
-        }
-        final user = authSnapshot.data;
-        if (user == null) return const AuthLoginScreen();
+  State<AuthGate> createState() => _AuthGateState();
+}
 
-        return FutureBuilder<Map<String, dynamic>>(
-          future: FirebaseService.ensureUserProfile(user),
-          builder: (context, profileSnapshot) {
-            if (profileSnapshot.connectionState != ConnectionState.done) {
-              return const _LoadingScreen(message: 'Memuat profil pengguna...');
-            }
-            if (profileSnapshot.hasError) {
-              return _ErrorScreen(
-                message: 'Profil belum dapat dimuat: ${profileSnapshot.error}',
-                onRetry: () => (context as Element).markNeedsBuild(),
-              );
-            }
-            final profile = profileSnapshot.data ?? <String, dynamic>{};
-            final themeColor = _colorFromHex(profile['themeColor']?.toString());
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (context.mounted) {
-                NetBattleApp.of(context).updateThemeColor(themeColor);
-              }
-            });
-            return HomeScreen(
-              studentName: profile['displayName']?.toString() ?? 'Siswa Coder',
-              studentEmail: user.email ?? '',
-              mascotImagePath: profile['avatarPath']?.toString(),
-              themeColor: themeColor,
-            );
-          },
+class _AuthGateState extends State<AuthGate> {
+  late Future<_AuthSession> _sessionFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessionFuture = _prepareSession();
+  }
+
+  Future<_AuthSession> _prepareSession() async {
+    // Gunakan akun lama atau buat akun tamu otomatis.
+    final user =
+        await FirebaseService.signInAnonymouslyIfNeeded();
+
+    // Ambil atau buat profil pengguna.
+    final profile =
+        await FirebaseService.ensureUserProfile(user);
+
+    return _AuthSession(
+      user: user,
+      profile: profile,
+    );
+  }
+
+  void _retry() {
+    setState(() {
+      _sessionFuture = _prepareSession();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<_AuthSession>(
+      future: _sessionFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _LoadingScreen(
+            message: 'Menyiapkan akun dan progres...',
+          );
+        }
+
+        if (snapshot.hasError || !snapshot.hasData) {
+          return _ErrorScreen(
+            message:
+                'Gagal menyiapkan akun: ${snapshot.error}',
+            onRetry: _retry,
+          );
+        }
+
+        final session = snapshot.data!;
+        final user = session.user;
+        final profile = session.profile;
+
+        final themeColor = _colorFromHex(
+          profile['themeColor']?.toString(),
+        );
+
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) {
+            NetBattleApp.of(context)
+                .updateThemeColor(themeColor);
+          }
+        });
+
+        return HomeScreen(
+          studentName:
+              profile['displayName']?.toString() ??
+              (user.isAnonymous ? 'Pemain Tamu' : 'Siswa Coder'),
+          studentEmail: user.email ?? '',
+          mascotImagePath:
+              profile['avatarPath']?.toString(),
+          themeColor: themeColor,
         );
       },
     );
   }
 }
+
 
 class _LoadingScreen extends StatelessWidget {
   final String message;

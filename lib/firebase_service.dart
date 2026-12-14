@@ -20,6 +20,28 @@ class FirebaseService {
 
   static User? get currentUser => auth.currentUser;
 
+  static Future<User> signInAnonymouslyIfNeeded() async {
+    // Tunggu Firebase memeriksa sesi login sebelumnya.
+    final existingUser = await auth.authStateChanges().first;
+
+    // Jika sudah ada akun, gunakan akun tersebut.
+    if (existingUser != null) {
+      return existingUser;
+    }
+
+    // Jika belum ada akun, buat akun tamu.
+    final credential = await auth.signInAnonymously();
+
+    final guestUser = credential.user;
+
+    if (guestUser == null) {
+      throw StateError('Gagal membuat akun tamu Firebase.');
+    }
+
+    return guestUser;
+  }
+
+
   static DatabaseReference userRef(String uid) =>
       database.ref('users/$uid');
 
@@ -35,6 +57,26 @@ class FirebaseService {
     return value is num ? value.toInt() : fallback;
   }
 
+
+  static String _defaultDisplayName(User user) {
+    if (user.displayName?.trim().isNotEmpty == true) {
+      return user.displayName!.trim();
+    }
+
+    if (user.isAnonymous) {
+      return 'Pemain Tamu';
+    }
+
+    final emailName = user.email?.split('@').first.trim();
+
+    if (emailName?.isNotEmpty == true) {
+      return emailName!;
+    }
+
+    return 'Siswa Coder';
+  }
+
+
   static Future<Map<String, dynamic>> ensureUserProfile(
     User user, {
     String? displayName,
@@ -48,9 +90,8 @@ class FirebaseService {
         'email': user.email ?? '',
         'displayName': (displayName?.trim().isNotEmpty ?? false)
             ? displayName!.trim()
-            : (user.displayName?.trim().isNotEmpty ?? false)
-                ? user.displayName!.trim()
-                : (user.email?.split('@').first ?? 'Siswa Coder'),
+            : _defaultDisplayName(user),
+
         'avatarName': 'Cewek 1',
         'avatarPath': 'assets/avatars/1.png',
         'themeColor': '#6C63FF',
@@ -76,7 +117,7 @@ class FirebaseService {
     if ((profile['displayName'] as String?)?.trim().isNotEmpty != true) {
       updates['displayName'] = (displayName?.trim().isNotEmpty ?? false)
           ? displayName!.trim()
-          : (user.email?.split('@').first ?? 'Siswa Coder');
+          : _defaultDisplayName(user);
     }
     if (profile['avatarPath'] == null) {
       updates['avatarPath'] = 'assets/avatars/1.png';

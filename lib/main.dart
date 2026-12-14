@@ -1,8 +1,28 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart' hide FirebaseService;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:audioplayers/audioplayers.dart';
 
-void main() {
-  runApp(const NetBattleApp());
+import 'firebase_options.dart';
+import 'firebase_service.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  var firebaseReady = false;
+  String? firebaseError;
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    firebaseReady = true;
+  } catch (error) {
+    firebaseError = error.toString();
+  }
+  runApp(NetBattleApp(
+    firebaseReady: firebaseReady,
+    firebaseError: firebaseError,
+  ));
 }
 
 // ---------------------------------------------------------------------------
@@ -65,51 +85,17 @@ class QuestionModel {
 }
 
 // ---------------------------------------------------------------------------
-// DATABASE LOKAL BERBASIS EMAIL
-// ---------------------------------------------------------------------------
-class UserDatabase {
-  static final Map<String, Map<String, String>> _accounts = {
-    'student@netbattle.com': {'name': 'Satria Coder', 'password': '123'},
-  };
-
-  static bool isValidEmail(String email) {
-    final emailRegExp = RegExp(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$");
-    return emailRegExp.hasMatch(email.trim());
-  }
-
-  static bool isEmailRegistered(String email) {
-    return _accounts.containsKey(email.trim().toLowerCase());
-  }
-
-  static bool registerUser(String email, String name, String password) {
-    String cleanEmail = email.trim().toLowerCase();
-    if (isEmailRegistered(cleanEmail)) return false;
-
-    _accounts[cleanEmail] = {
-      'name': name.trim(),
-      'password': password.trim(),
-    };
-    return true;
-  }
-
-  static bool validateLogin(String email, String password) {
-    String cleanEmail = email.trim().toLowerCase();
-    String cleanPass = password.trim();
-
-    if (!isEmailRegistered(cleanEmail)) return false;
-    return _accounts[cleanEmail]?['password'] == cleanPass;
-  }
-
-  static String getUserName(String email) {
-    return _accounts[email.trim().toLowerCase()]?['name'] ?? 'Siswa Coder';
-  }
-}
-
-// ---------------------------------------------------------------------------
 // APP ROOT & THEME STATE
 // ---------------------------------------------------------------------------
 class NetBattleApp extends StatefulWidget {
-  const NetBattleApp({super.key});
+  final bool firebaseReady;
+  final String? firebaseError;
+
+  const NetBattleApp({
+    super.key,
+    required this.firebaseReady,
+    this.firebaseError,
+  });
 
   static NetBattleAppState of(BuildContext context) =>
       context.findAncestorStateOfType<NetBattleAppState>()!;
@@ -122,9 +108,8 @@ class NetBattleAppState extends State<NetBattleApp> {
   Color _primaryThemeColor = const Color(0xFF6C63FF);
 
   void updateThemeColor(Color newColor) {
-    setState(() {
-      _primaryThemeColor = newColor;
-    });
+    if (_primaryThemeColor == newColor) return;
+    setState(() => _primaryThemeColor = newColor);
   }
 
   @override
@@ -142,9 +127,157 @@ class NetBattleAppState extends State<NetBattleApp> {
         scaffoldBackgroundColor: const Color(0xFFF4F6F9),
         useMaterial3: true,
       ),
-      home: const SplashScreen(),
+      home: widget.firebaseReady
+          ? const SplashScreen()
+          : FirebaseSetupScreen(error: widget.firebaseError),
     );
   }
+}
+
+class FirebaseSetupScreen extends StatelessWidget {
+  final String? error;
+  const FirebaseSetupScreen({super.key, this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF6F5F2),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.cloud_off_rounded, size: 56, color: Colors.orange),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Firebase belum terhubung',
+                      style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Firebase belum berhasil diinisialisasi. Periksa apakah google-services.json dan firebase_options.dart berasal dari project NetBattleArena, lalu jalankan flutter pub get dan flutter run kembali.',
+                      textAlign: TextAlign.center,
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 12),
+                      SelectableText(
+                        error!,
+                        style: const TextStyle(fontSize: 11, color: Colors.black54),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseService.auth.authStateChanges(),
+      builder: (context, authSnapshot) {
+        if (authSnapshot.connectionState == ConnectionState.waiting) {
+          return const _LoadingScreen(message: 'Memeriksa sesi akun...');
+        }
+        final user = authSnapshot.data;
+        if (user == null) return const AuthLoginScreen();
+
+        return FutureBuilder<Map<String, dynamic>>(
+          future: FirebaseService.ensureUserProfile(user),
+          builder: (context, profileSnapshot) {
+            if (profileSnapshot.connectionState != ConnectionState.done) {
+              return const _LoadingScreen(message: 'Memuat profil pengguna...');
+            }
+            if (profileSnapshot.hasError) {
+              return _ErrorScreen(
+                message: 'Profil belum dapat dimuat: ${profileSnapshot.error}',
+                onRetry: () => (context as Element).markNeedsBuild(),
+              );
+            }
+            final profile = profileSnapshot.data ?? <String, dynamic>{};
+            final themeColor = _colorFromHex(profile['themeColor']?.toString());
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted) {
+                NetBattleApp.of(context).updateThemeColor(themeColor);
+              }
+            });
+            return HomeScreen(
+              studentName: profile['displayName']?.toString() ?? 'Siswa Coder',
+              studentEmail: user.email ?? '',
+              mascotImagePath: profile['avatarPath']?.toString(),
+              themeColor: themeColor,
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _LoadingScreen extends StatelessWidget {
+  final String message;
+  const _LoadingScreen({required this.message});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 14),
+              Text(message),
+            ],
+          ),
+        ),
+      );
+}
+
+class _ErrorScreen extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _ErrorScreen({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(message, textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+                ElevatedButton(onPressed: onRetry, child: const Text('Coba lagi')),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+Color _colorFromHex(String? hex) {
+  if (hex == null || hex.isEmpty) return const Color(0xFF6C63FF);
+  final cleaned = hex.replaceAll('#', '').trim();
+  final parsed = int.tryParse(cleaned, radix: 16);
+  if (parsed == null) return const Color(0xFF6C63FF);
+  return Color(cleaned.length <= 6 ? (0xFF000000 | parsed) : parsed);
 }
 
 // ---------------------------------------------------------------------------
@@ -165,7 +298,7 @@ class _SplashScreenState extends State<SplashScreen> {
       if (mounted) {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (context) => const AuthLoginScreen()),
+          MaterialPageRoute(builder: (context) => const AuthGate()),
         );
       }
     });
@@ -218,71 +351,132 @@ class _AuthLoginScreenState extends State<AuthLoginScreen> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
+  bool _isLoading = false;
 
-  void _handleAuth() {
-    String email = _emailController.text.trim();
-    String password = _passwordController.text.trim();
-    String name = _nameController.text.trim();
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  String _authErrorMessage(FirebaseAuthException error) {
+    switch (error.code) {
+      case 'email-already-in-use': return 'Email sudah terdaftar. Silakan login.';
+      case 'invalid-email': return 'Format email tidak valid.';
+      case 'weak-password': return 'Password minimal 6 karakter.';
+      case 'user-not-found':
+      case 'invalid-credential': return 'Email atau password tidak sesuai.';
+      case 'wrong-password': return 'Password salah.';
+      case 'network-request-failed': return 'Koneksi internet bermasalah. Coba lagi.';
+      case 'too-many-requests': return 'Terlalu banyak percobaan. Coba beberapa saat lagi.';
+      default: return error.message ?? 'Autentikasi gagal. Silakan coba lagi.';
+    }
+  }
+
+  Future<void> _sendPasswordReset() async {
+    final email = _emailController.text.trim().toLowerCase();
+    if (!RegExp(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$").hasMatch(email)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Masukkan email yang valid terlebih dahulu.')),
+      );
+      return;
+    }
+    try {
+      await FirebaseService.auth.sendPasswordResetEmail(email: email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tautan reset password telah dikirim ke email kamu.')),
+      );
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_authErrorMessage(error)), backgroundColor: Colors.redAccent),
+      );
+    }
+  }
+
+  Future<void> _handleAuth() async {
+    final email = _emailController.text.trim().toLowerCase();
+    final password = _passwordController.text;
+    final name = _nameController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Email dan Password wajib diisi!')),
+        const SnackBar(content: Text('Email dan password wajib diisi!')),
       );
       return;
     }
-
-    if (!UserDatabase.isValidEmail(email)) {
+    if (!RegExp(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$").hasMatch(email)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Format email tidak valid! Masukkan email yang benar (contoh: siswa@domain.com).'),
-          backgroundColor: Colors.redAccent,
-        ),
+        const SnackBar(content: Text('Format email tidak valid.')),
+      );
+      return;
+    }
+    if (_isSignUp && name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Masukkan nama lengkapmu!')),
       );
       return;
     }
 
-    if (_isSignUp) {
-      if (name.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Masukkan Nama Lengkapmu!')),
+    setState(() => _isLoading = true);
+    try {
+      if (_isSignUp) {
+        final credential = await FirebaseService.auth.createUserWithEmailAndPassword(
+          email: email,
+          password: password,
         );
-        return;
-      }
-
-      bool success = UserDatabase.registerUser(email, name, password);
-      if (!success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Email sudah terdaftar! Silakan langsung login.'), backgroundColor: Colors.orange),
+        final user = credential.user;
+        if (user == null) throw StateError('Akun berhasil dibuat tetapi sesi pengguna tidak ditemukan.');
+        await FirebaseService.ensureUserProfile(user, displayName: name);
+        if (!mounted) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => AvatarCustomizerScreen(
+              username: name,
+              email: email,
+              isInitialSetup: true,
+            ),
+          ),
         );
-        return;
+      } else {
+        final credential = await FirebaseService.auth.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+        final user = credential.user;
+        if (user == null) throw StateError('Sesi login tidak ditemukan.');
+        final profile = await FirebaseService.ensureUserProfile(user);
+        if (!mounted) return;
+        final themeColor = _colorFromHex(profile['themeColor']?.toString());
+        NetBattleApp.of(context).updateThemeColor(themeColor);
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => HomeScreen(
+              studentName: profile['displayName']?.toString() ?? 'Siswa Coder',
+              studentEmail: user.email ?? email,
+              mascotImagePath: profile['avatarPath']?.toString(),
+              themeColor: themeColor,
+            ),
+          ),
+        );
       }
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => AvatarCustomizerScreen(username: name, email: email, isInitialSetup: true),
-        ),
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_authErrorMessage(error)), backgroundColor: Colors.redAccent),
       );
-    } else {
-      if (!UserDatabase.isEmailRegistered(email)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Email belum terdaftar! Silakan daftar akun dulu.'), backgroundColor: Colors.redAccent),
-        );
-        return;
-      }
-
-      if (!UserDatabase.validateLogin(email, password)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Password salah!'), backgroundColor: Colors.redAccent),
-        );
-        return;
-      }
-
-      String studentName = UserDatabase.getUserName(email);
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => HomeScreen(studentName: studentName, studentEmail: email)),
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Terjadi kesalahan: $error'), backgroundColor: Colors.redAccent),
       );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -335,13 +529,20 @@ class _AuthLoginScreenState extends State<AuthLoginScreen> {
                   height: 50,
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(backgroundColor: themeColor, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                    onPressed: _handleAuth,
-                    child: Text(_isSignUp ? 'DAFTAR & BUAT MASKOT' : 'MASUK KE ARENA', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
+                    onPressed: _isLoading ? null : _handleAuth,
+                    child: _isLoading
+                        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : Text(_isSignUp ? 'DAFTAR & BUAT MASKOT' : 'MASUK KE ARENA', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (!_isSignUp)
+                  TextButton(
+                    onPressed: _isLoading ? null : _sendPasswordReset,
+                    child: const Text('Lupa password? Kirim tautan reset'),
+                  ),
                 TextButton(
-                  onPressed: () => setState(() => _isSignUp = !_isSignUp),
+                  onPressed: _isLoading ? null : () => setState(() => _isSignUp = !_isSignUp),
                   child: Text(_isSignUp ? 'Sudah punya akun? Login di sini' : 'Belum punya akun? Daftar dengan Email', style: TextStyle(color: themeColor, fontWeight: FontWeight.bold)),
                 ),
               ],
@@ -361,6 +562,7 @@ class AvatarCustomizerScreen extends StatefulWidget {
   final String email;
   final bool isInitialSetup;
   final Color themeColor;
+  final String? initialAvatarPath;
 
   const AvatarCustomizerScreen({
     super.key,
@@ -368,6 +570,7 @@ class AvatarCustomizerScreen extends StatefulWidget {
     required this.email,
     this.isInitialSetup = false,
     this.themeColor = const Color(0xFF6C63FF),
+    this.initialAvatarPath,
   });
 
   @override
@@ -379,18 +582,19 @@ class _AvatarCustomizerScreenState extends State<AvatarCustomizerScreen> {
   int _selectedGenderFilter = 0;
   int _selectedAvatarIndex = 0;
   late int _colorIndex;
+  bool _isSaving = false;
 
   // 10 maskot: 5 Perempuan & 5 Laki-Laki
   final List _avatarOptions = [
     {'name': 'Cewek 1', 'gender': 'female', 'path': 'assets/avatars/1.png'},
-    {'name': 'Cewek 2', 'gender': 'female', 'path': 'assets/avatars/2.png'},
+    {'name': 'Cowok 2', 'gender': 'male', 'path': 'assets/avatars/2.png'},
     {'name': 'Cewek 3', 'gender': 'female', 'path': 'assets/avatars/3.png'},
-    {'name': 'Cewek 4', 'gender': 'female', 'path': 'assets/avatars/4.png'},
+    {'name': 'Cowok 4', 'gender': 'male', 'path': 'assets/avatars/4.png'},
     {'name': 'Cewek 5', 'gender': 'female', 'path': 'assets/avatars/5.png'},
     {'name': 'Cowok 1', 'gender': 'male', 'path': 'assets/avatars/6.png'},
-    {'name': 'Cowok 2', 'gender': 'male', 'path': 'assets/avatars/7.png'},
+    {'name': 'Cewek 2', 'gender': 'female', 'path': 'assets/avatars/7.png'},
     {'name': 'Cowok 3', 'gender': 'male', 'path': 'assets/avatars/8.png'},
-    {'name': 'Cowok 4', 'gender': 'male', 'path': 'assets/avatars/9.png'},
+    {'name': 'Cewek 4', 'gender': 'female', 'path': 'assets/avatars/9.png'},
     {'name': 'Cowok 5', 'gender': 'male', 'path': 'assets/avatars/10.png'},
   ];
 
@@ -413,6 +617,50 @@ class _AvatarCustomizerScreenState extends State<AvatarCustomizerScreen> {
       }
     }
     _colorIndex = foundIdx;
+    final avatarIndex = _avatarOptions.indexWhere(
+      (item) => item['path'] == widget.initialAvatarPath,
+    );
+    if (avatarIndex >= 0) _selectedAvatarIndex = avatarIndex;
+  }
+
+  Future<void> _saveSelection() async {
+    final user = FirebaseService.currentUser;
+    if (user == null) return;
+    final activeColor = _themeColors[_colorIndex]['color'] as Color;
+    final selected = _avatarOptions[_selectedAvatarIndex];
+    setState(() => _isSaving = true);
+    try {
+      await FirebaseService.updateProfile(user.uid, {
+        'avatarName': selected['name'] as String,
+        'avatarPath': selected['path'] as String,
+        'themeColor': '#${activeColor.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}',
+      });
+      if (!mounted) return;
+      NetBattleApp.of(context).updateThemeColor(activeColor);
+      if (widget.isInitialSetup) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (context) => HomeScreen(
+              studentName: widget.username,
+              studentEmail: widget.email,
+              mascotImagePath: selected['path'] as String,
+              themeColor: activeColor,
+            ),
+          ),
+          (route) => false,
+        );
+      } else {
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menyimpan avatar: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   List _getFilteredAvatars() {
@@ -595,7 +843,6 @@ class _AvatarCustomizerScreenState extends State<AvatarCustomizerScreen> {
                               return GestureDetector(
                                 onTap: () {
                                   setState(() => _colorIndex = i);
-                                  NetBattleApp.of(context).updateThemeColor(c);
                                 },
                                 child: Container(
                                   width: 22,
@@ -796,26 +1043,13 @@ class _AvatarCustomizerScreenState extends State<AvatarCustomizerScreen> {
                         ),
                         elevation: 0,
                       ),
-                      onPressed: () {
-                        Navigator.pushReplacement(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => HomeScreen(
-                              studentName: widget.username,
-                              studentEmail: widget.email,
-                              mascotImagePath: selectedPath,
-                              themeColor: activeColor,
+                      onPressed: _isSaving ? null : _saveSelection,
+                      child: _isSaving
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text(
+                              'Simpan & Jadikan Foto Profil',
+                              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                             ),
-                          ),
-                        );
-                      },
-                      child: const Text(
-                        'Simpan & Jadikan Foto Profil',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
                     ),
                   ),
                 ],
@@ -896,6 +1130,11 @@ class _HomeScreenState extends State<HomeScreen> {
   int _userXP = 0;
   int _unlockedStageIndex = 0;
   late String _currentName;
+  String? _mascotImagePath;
+  late Color _activeThemeColor;
+  Set<int> _completedStages = <int>{};
+  int _quizCount = 0;
+  StreamSubscription<Map<String, dynamic>>? _profileSubscription;
 
   int get level => (_userXP / 300).floor() + 1;
 
@@ -903,10 +1142,86 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _currentName = widget.studentName;
+    _mascotImagePath = widget.mascotImagePath;
+    _activeThemeColor = widget.themeColor;
+
+    final user = FirebaseService.currentUser;
+    if (user != null) {
+      _profileSubscription = FirebaseService.profileStream(user.uid).listen((profile) {
+        if (!mounted || profile.isEmpty) return;
+        final completed = profile['completedStages'];
+        final quizHistory = profile['quizHistory'];
+        final quizMap = quizHistory is Map
+            ? Map<String, dynamic>.from(quizHistory)
+            : <String, dynamic>{};
+        final completedMap = completed is Map
+            ? Map<String, dynamic>.from(completed)
+            : <String, dynamic>{};
+        final color = _colorFromHex(profile['themeColor']?.toString());
+        setState(() {
+          _currentName = profile['displayName']?.toString() ?? _currentName;
+          _mascotImagePath = profile['avatarPath']?.toString() ?? _mascotImagePath;
+          _userXP = (profile['totalXP'] as num?)?.toInt() ?? 0;
+          _unlockedStageIndex = (profile['unlockedStageIndex'] as num?)?.toInt() ?? 0;
+          _completedStages = completedMap.entries
+              .where((entry) => entry.value == true)
+              .map((entry) => int.tryParse(entry.key))
+              .whereType<int>()
+              .toSet();
+          _activeThemeColor = color;
+          _quizCount = quizMap.length;
+        });
+        NetBattleApp.of(context).updateThemeColor(color);
+      }, onError: (Object error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memuat data profil Firebase: $error')),
+        );
+      });
+    }
   }
 
-  void _addXP(int points) {
-    setState(() => _userXP += points);
+  @override
+  void dispose() {
+    _profileSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _addXP(int points) async {
+    final user = FirebaseService.currentUser;
+    if (user == null || points <= 0) return;
+    final eventId = 'bonus_${DateTime.now().microsecondsSinceEpoch}';
+    try {
+      await FirebaseService.addXpOnce(user.uid, points, eventId);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('XP belum berhasil disimpan: $error')),
+      );
+    }
+  }
+
+  Future<void> _saveQuizResult(Map<dynamic, dynamic> result) async {
+    final user = FirebaseService.currentUser;
+    if (user == null) return;
+    final xp = (result['xp'] as num?)?.toInt() ?? 0;
+    final correct = (result['correct'] as num?)?.toInt() ?? 0;
+    final total = (result['total'] as num?)?.toInt() ?? 0;
+    final eventId = 'quiz_${DateTime.now().microsecondsSinceEpoch}';
+    try {
+      await FirebaseService.recordQuizResult(
+        uid: user.uid,
+        eventId: eventId,
+        correctCount: correct,
+        totalQuestions: total,
+        xp: xp,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Hasil kuis belum berhasil disimpan: $error')),
+      );
+    }
   }
 
   @override
@@ -934,7 +1249,7 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             icon: Icon(
               Icons.account_circle,
-              color: widget.themeColor,
+              color: _activeThemeColor,
               size: 32,
             ),
             onPressed: () {
@@ -946,7 +1261,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     currentName: _currentName,
                     userXP: _userXP,
                     level: level,
-                    themeColor: widget.themeColor,
+                    themeColor: _activeThemeColor,
+                    currentAvatarPath: _mascotImagePath,
+                    unlockedStageIndex: _unlockedStageIndex,
+                    completedStageCount: _completedStages.length,
+                    quizCount: _quizCount,
                     onProfileUpdated: (newName) {
                       setState(() {
                         _currentName = newName;
@@ -970,8 +1289,8 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    widget.themeColor,
-                    widget.themeColor.withValues(alpha: 0.75),
+                    _activeThemeColor,
+                    _activeThemeColor.withValues(alpha: 0.75),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(22),
@@ -991,20 +1310,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         width: 62,
                         height: 62,
                         color: Colors.white,
-                        child: widget.mascotImagePath != null &&
-                                widget.mascotImagePath!.isNotEmpty
+                        child: _mascotImagePath != null &&
+                                _mascotImagePath!.isNotEmpty
                             ? Image.asset(
-                                widget.mascotImagePath!,
+                                _mascotImagePath!,
                                 fit: BoxFit.contain,
                                 errorBuilder: (c, e, s) => Icon(
                                   Icons.smart_toy_rounded,
-                                  color: widget.themeColor,
+                                  color: _activeThemeColor,
                                   size: 34,
                                 ),
                               )
                             : Icon(
                                 Icons.smart_toy_rounded,
-                                color: widget.themeColor,
+                                color: _activeThemeColor,
                                 size: 34,
                               ),
                       ),
@@ -1048,7 +1367,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         builder: (context) => AvatarCustomizerScreen(
                           username: _currentName,
                           email: widget.studentEmail,
-                          themeColor: widget.themeColor,
+                          themeColor: _activeThemeColor,
+                          initialAvatarPath: _mascotImagePath,
                         ),
                       ),
                     ),
@@ -1081,13 +1401,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   MaterialPageRoute(
                     builder: (context) => QuestScreen(
                       unlockedStageIndex: _unlockedStageIndex,
-                      onStageCompleted: (newUnlockedIndex, xpGained) {
-                        setState(() {
-                          if (newUnlockedIndex > _unlockedStageIndex) {
-                            _unlockedStageIndex = newUnlockedIndex;
-                          }
-                        });
-                        _addXP(xpGained);
+                      completedStages: _completedStages,
+                      onStageCompleted: (stageIndex, xpGained) async {
+                        final user = FirebaseService.currentUser;
+                        if (user == null) return false;
+                        return FirebaseService.completeStage(
+                          uid: user.uid,
+                          stageIndex: stageIndex,
+                          xp: xpGained,
+                        );
                       },
                     ),
                   ),
@@ -1104,14 +1426,13 @@ class _HomeScreenState extends State<HomeScreen> {
               color: Colors.orange,
               xp: '+200 XP',
               onTap: () async {
-                final xp = await Navigator.push(
+                await Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (context) =>
                         CustomRoomScreen(currentUserName: _currentName),
                   ),
                 );
-                if (xp != null && xp is int) _addXP(xp);
               },
             ),
             const SizedBox(height: 12),
@@ -1121,16 +1442,16 @@ class _HomeScreenState extends State<HomeScreen> {
               title: 'Battle Kuis Kilat (10 Soal Solo)',
               subtitle: 'Tantangan kuis cepat 10 soal logika & koding',
               icon: Icons.flash_on_rounded,
-              color: widget.themeColor,
+              color: _activeThemeColor,
               xp: '+100 XP',
               onTap: () async {
-                final xp = await Navigator.push(
+                final result = await Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (context) => const QuizBattleScreen(),
                   ),
                 );
-                if (xp != null && xp is int) _addXP(xp);
+                if (result is Map) await _saveQuizResult(result);
               },
             ),
           ],
@@ -1238,11 +1559,13 @@ class _HomeScreenState extends State<HomeScreen> {
 // ---------------------------------------------------------------------------
 class QuestScreen extends StatefulWidget {
   final int unlockedStageIndex;
-  final Function(int newUnlockedIndex, int xpGained) onStageCompleted;
+  final Set<int> completedStages;
+  final Future<bool> Function(int stageIndex, int xpGained) onStageCompleted;
 
   const QuestScreen({
     super.key,
     required this.unlockedStageIndex,
+    required this.completedStages,
     required this.onStageCompleted,
   });
 
@@ -1252,6 +1575,7 @@ class QuestScreen extends StatefulWidget {
 
 class _QuestScreenState extends State<QuestScreen> {
   late int currentUnlocked = widget.unlockedStageIndex;
+  late Set<int> completedStages = Set<int>.from(widget.completedStages);
 
   final List<StageModel> stages = <StageModel>[
     StageModel(
@@ -1430,7 +1754,7 @@ class _QuestScreenState extends State<QuestScreen> {
         itemBuilder: (context, index) {
           final StageModel stage = stages[index];
           bool isUnlocked = index <= currentUnlocked;
-          bool isCompleted = index < currentUnlocked;
+          bool isCompleted = completedStages.contains(index);
 
           Color badgeColor = isCompleted ? Colors.green : (isUnlocked ? Colors.orange : Colors.grey);
           IconData statusIcon = isCompleted ? Icons.check_circle_rounded : (isUnlocked ? Icons.play_circle_fill_rounded : Icons.lock_outline_rounded);
@@ -1647,19 +1971,22 @@ class _QuestScreenState extends State<QuestScreen> {
               ),
               onPressed: !isAnswerCorrect
                   ? null
-                  : () {
+                  : () async {
                       Navigator.pop(context);
-
+                      final awarded = await widget.onStageCompleted(index, xp);
+                      if (!mounted) return;
                       setState(() {
+                        completedStages.add(index);
                         if (index == currentUnlocked && currentUnlocked < stages.length - 1) {
                           currentUnlocked = index + 1;
                         }
                       });
-
-                      widget.onStageCompleted(currentUnlocked, xp);
-
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Babak Selesai! +$xp XP & Babak Selanjutnya Terbuka!')),
+                      ScaffoldMessenger.of(this.context).showSnackBar(
+                        SnackBar(
+                          content: Text(awarded
+                              ? 'Babak selesai! +$xp XP berhasil disimpan.'
+                              : 'Babak ini sudah pernah diselesaikan. XP tidak ditambahkan lagi.'),
+                        ),
                       );
                     },
               child: const Text('PAHAM & BUKA BABAK BERIKUTNYA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -1830,7 +2157,11 @@ class _QuizBattleScreenState extends State<QuizBattleScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor),
             onPressed: () {
               Navigator.pop(context);
-              Navigator.pop(context, xpGained);
+              Navigator.pop(context, <String, int>{
+                'xp': xpGained,
+                'correct': _correctCount,
+                'total': _questions.length,
+              });
             },
             child: const Text('KLAIM XP & KEMBALI', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           ),
@@ -1934,7 +2265,7 @@ class _QuizBattleScreenState extends State<QuizBattleScreen> {
 }
 
 // ---------------------------------------------------------------------------
-// 7. MULTIPLAYER ROOM CREATION & LOBBY SCREEN
+// 7. MULTIPLAYER ROOM CREATION & LOBBY SCREEN (FIREBASE REALTIME)
 // ---------------------------------------------------------------------------
 class CustomRoomScreen extends StatefulWidget {
   final String currentUserName;
@@ -1946,75 +2277,111 @@ class CustomRoomScreen extends StatefulWidget {
 
 class _CustomRoomScreenState extends State<CustomRoomScreen> {
   final TextEditingController _codeController = TextEditingController();
+  bool _isBusy = false;
 
-  void _startMultiplayerGame(String roomCode, bool isHost, String opponentName) async {
-    final xp = await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => TugOfWarMultiplayerScreen(
-          roomCode: roomCode,
-          playerName: widget.currentUserName,
-          opponentName: opponentName,
-          isHost: isHost,
+  @override
+  void dispose() {
+    _codeController.dispose();
+    super.dispose();
+  }
+
+  Future<Map<String, dynamic>> _myProfile() async {
+    final user = FirebaseService.currentUser;
+    if (user == null) throw StateError('Sesi login tidak ditemukan.');
+    final profile = await FirebaseService.getUserProfile(user.uid);
+    return profile;
+  }
+
+  Future<void> _createRoom() async {
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    try {
+      final user = FirebaseService.currentUser;
+      if (user == null) throw StateError('Silakan login terlebih dahulu.');
+      final profile = await _myProfile();
+      final code = await FirebaseService.createRoom(
+        playerName: profile['displayName']?.toString() ?? widget.currentUserName,
+        avatarPath: profile['avatarPath']?.toString() ?? 'assets/avatars/1.png',
+      );
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => RoomLobbyScreen(
+            roomCode: code,
+            playerName: profile['displayName']?.toString() ?? widget.currentUserName,
+          ),
         ),
-      ),
-    );
-
-    if (xp != null && xp is int && mounted) {
-      Navigator.pop(context, xp);
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal membuat room: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
     }
   }
 
-  void _showWaitingLobbyDialog(String roomCode) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('WAITING LOBBY (HOST)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Bagikan Kode Room ini ke lawanmu:', style: TextStyle(fontSize: 12)),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              decoration: BoxDecoration(color: Colors.purple.shade50, borderRadius: BorderRadius.circular(12)),
-              child: Text(roomCode, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, letterSpacing: 4, color: Colors.purple)),
-            ),
-            const SizedBox(height: 20),
-            const CircularProgressIndicator(),
-            const SizedBox(height: 12),
-            const Text('Menunggu Teman/Pemain 2 Masuk...', style: TextStyle(fontSize: 12, color: Colors.black54, fontStyle: FontStyle.italic)),
-          ],
+  Future<void> _joinRoom() async {
+    if (_isBusy) return;
+    final code = _codeController.text.trim().toUpperCase();
+    if (code.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Masukkan kode room terlebih dahulu!')),
+      );
+      return;
+    }
+
+    setState(() => _isBusy = true);
+    try {
+      final profile = await _myProfile();
+      await FirebaseService.joinRoom(
+        roomCode: code,
+        playerName: profile['displayName']?.toString() ?? widget.currentUserName,
+        avatarPath: profile['avatarPath']?.toString() ?? 'assets/avatars/1.png',
+      );
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => TugOfWarMultiplayerScreen(roomCode: code),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal', style: TextStyle(color: Colors.grey))),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor),
-            onPressed: () {
-              Navigator.pop(context);
-              _startMultiplayerGame(roomCode, true, 'Budi (Lawan)');
-            },
-            child: const Text('SIMULASI LAWAN MASUK', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Tidak dapat bergabung: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Battle Tarik Tambang 1v1', style: TextStyle(color: Color(0xFF2D3142), fontWeight: FontWeight.bold)), backgroundColor: Colors.white, elevation: 0),
+      appBar: AppBar(
+        title: const Text(
+          'Battle Tarik Tambang 1v1',
+          style: TextStyle(color: Color(0xFF2D3142), fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: Colors.white,
+        elevation: 0,
+      ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.all(20),
         child: Column(
           children: [
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: LinearGradient(colors: [Theme.of(context).primaryColor, Theme.of(context).primaryColor.withValues(alpha: 0.7)]),
+                gradient: LinearGradient(
+                  colors: [
+                    Theme.of(context).primaryColor,
+                    Theme.of(context).primaryColor.withValues(alpha: 0.7),
+                  ],
+                ),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Row(
@@ -2025,9 +2392,15 @@ class _CustomRoomScreenState extends State<CustomRoomScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Adu Tanding Real-Time', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
+                        Text(
+                          'Adu Tanding Real-Time',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
                         SizedBox(height: 4),
-                        Text('Buat room dan undang temanmu atau masukkan kode!', style: TextStyle(fontSize: 12, color: Colors.white70)),
+                        Text(
+                          'Buat room dan undang temanmu atau masukkan kode room teman.',
+                          style: TextStyle(fontSize: 12, color: Colors.white70),
+                        ),
                       ],
                     ),
                   ),
@@ -2038,19 +2411,34 @@ class _CustomRoomScreenState extends State<CustomRoomScreen> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.grey.shade200)),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('1. Buat Ruang Pertandingan (Host)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const Text(
+                    '1. Buat Ruang Pertandingan (Host)',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                      onPressed: () => _showWaitingLobbyDialog('NET889'),
-                      child: const Text('BUAT ROOM & DAPATKAN KODE', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Theme.of(context).primaryColor,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: _isBusy ? null : _createRoom,
+                      child: _isBusy
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text(
+                              'BUAT ROOM & DAPATKAN KODE',
+                              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                            ),
                     ),
                   ),
                 ],
@@ -2060,31 +2448,43 @@ class _CustomRoomScreenState extends State<CustomRoomScreen> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.grey.shade200)),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('2. Gabung Room Teman (Guest)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const Text(
+                    '2. Gabung Room Teman (Guest)',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 16),
                   TextField(
                     controller: _codeController,
                     textCapitalization: TextCapitalization.characters,
-                    decoration: InputDecoration(hintText: 'Masukkan Kode Room (Contoh: NET889)', prefixIcon: const Icon(Icons.key_rounded), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+                    maxLength: 8,
+                    decoration: InputDecoration(
+                      hintText: 'Masukkan Kode Room',
+                      prefixIcon: const Icon(Icons.key_rounded),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      counterText: '',
+                    ),
                   ),
                   const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
                     height: 48,
                     child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                      onPressed: () {
-                        if (_codeController.text.trim().isNotEmpty) {
-                          _startMultiplayerGame(_codeController.text.toUpperCase(), false, 'Host Room');
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Masukkan kode room terlebih dahulu!')));
-                        }
-                      },
-                      child: const Text('GABUNG DAN BATTLE SEKARANG!', style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: _isBusy ? null : _joinRoom,
+                      child: const Text(
+                        'GABUNG DAN BATTLE SEKARANG!',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
                 ],
@@ -2097,21 +2497,126 @@ class _CustomRoomScreenState extends State<CustomRoomScreen> {
   }
 }
 
+class RoomLobbyScreen extends StatefulWidget {
+  final String roomCode;
+  final String playerName;
+
+  const RoomLobbyScreen({
+    super.key,
+    required this.roomCode,
+    required this.playerName,
+  });
+
+  @override
+  State<RoomLobbyScreen> createState() => _RoomLobbyScreenState();
+}
+
+class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
+  bool _navigatedToGame = false;
+
+  void _openGame() {
+    if (_navigatedToGame || !mounted) return;
+    _navigatedToGame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => TugOfWarMultiplayerScreen(roomCode: widget.roomCode),
+        ),
+      );
+    });
+  }
+
+  Future<void> _cancelRoom() async {
+    final uid = FirebaseService.currentUser?.uid;
+    if (uid != null) {
+      await FirebaseService.cancelWaitingRoom(widget.roomCode, uid);
+    }
+    if (!mounted) return;
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<Map<String, dynamic>?>(
+      stream: FirebaseService.roomStream(widget.roomCode),
+      builder: (context, snapshot) {
+        final room = snapshot.data;
+        final status = room?['status']?.toString() ?? 'waiting';
+        if (status == 'countdown' || status == 'playing') {
+          _openGame();
+        }
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Menunggu Pemain'),
+            backgroundColor: Colors.white,
+            foregroundColor: const Color(0xFF2D3142),
+          ),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.sports_kabaddi_rounded, size: 56, color: Colors.deepPurple),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Bagikan kode room ini',
+                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 12),
+                        SelectableText(
+                          widget.roomCode,
+                          style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold, letterSpacing: 5, color: Colors.deepPurple),
+                        ),
+                        const SizedBox(height: 12),
+                        Text('Host: ${widget.playerName}'),
+                        const SizedBox(height: 20),
+                        if (snapshot.connectionState == ConnectionState.waiting)
+                          const CircularProgressIndicator()
+                        else if (status == 'waiting') ...[
+                          const CircularProgressIndicator(),
+                          const SizedBox(height: 12),
+                          const Text('Menunggu pemain kedua bergabung...'),
+                        ] else if (status == 'cancelled') ...[
+                          const Text('Room telah dibatalkan.'),
+                        ] else ...[
+                          const Text('Pemain ditemukan. Menyiapkan pertandingan...'),
+                        ],
+                        const SizedBox(height: 20),
+                        OutlinedButton(
+                          onPressed: status == 'waiting' ? _cancelRoom : () => Navigator.pop(context),
+                          child: Text(status == 'waiting' ? 'Batalkan Room' : 'Kembali'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
-// 8. TUG OF WAR MULTIPLAYER ENGINE
+// 8. TUG OF WAR MULTIPLAYER ENGINE (SHARED ROOM STATE)
 // ---------------------------------------------------------------------------
 class TugOfWarMultiplayerScreen extends StatefulWidget {
   final String roomCode;
-  final String playerName;
-  final String opponentName;
-  final bool isHost;
 
   const TugOfWarMultiplayerScreen({
     super.key,
     required this.roomCode,
-    required this.playerName,
-    required this.opponentName,
-    required this.isHost,
   });
 
   @override
@@ -2119,14 +2624,7 @@ class TugOfWarMultiplayerScreen extends StatefulWidget {
 }
 
 class _TugOfWarMultiplayerScreenState extends State<TugOfWarMultiplayerScreen> {
-  double _ropePosition = 0.5;
-  int _currentIndex = 0;
-  int? _selectedOption;
-
-  int _startCountdown = 3;
-  bool _isGameStarted = false;
-  int _questionTimer = 10;
-  Timer? _timer;
+  static const int _questionDurationMs = 10000;
 
   final List<QuestionModel> _questions = <QuestionModel>[
     QuestionModel(
@@ -2191,161 +2689,401 @@ class _TugOfWarMultiplayerScreenState extends State<TugOfWarMultiplayerScreen> {
     ),
   ];
 
+  StreamSubscription<Map<String, dynamic>?>? _roomSubscription;
+  Timer? _ticker;
+  Map<String, dynamic>? _room;
+  int _serverOffsetMs = 0;
+  bool _processingRoom = false;
+  bool _awardStarted = false;
+  int _matchXp = 0;
+  int? _lastResolvedAttempt;
+  // AUDIO COUNTDOWN TARIK TAMBANG
+final AudioPlayer _countdownVoicePlayer = AudioPlayer();
+final AudioPlayer _countdownMusicPlayer = AudioPlayer();
+final AudioPlayer _battleStartPlayer = AudioPlayer();
+
+int? _lastCountdownSound;
+
+bool _countdownMusicStarted = false;
+bool _battleStartSoundPlayed = false;
+
+  String get _uid => FirebaseService.currentUser?.uid ?? '';
+
   @override
   void initState() {
     super.initState();
-    _runStartCountdown();
+    _roomSubscription = FirebaseService.roomStream(widget.roomCode).listen((room) {
+      if (!mounted) return;
+
+      setState(() => _room = room);
+
+     _syncCountdownAudio(room);
+     _processRoom(room);
+    });
+    _initializeClock();
+
+    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!mounted) return;
+
+    _syncCountdownAudio(_room);
+
+      setState(() {});
+     _processRoom(_room);
+    });
+  }
+
+  Future<void> _initializeClock() async {
+    final offset = await FirebaseService.serverTimeOffsetMs();
+    if (!mounted) return;
+    _serverOffsetMs = offset;
+    _processRoom(_room);
+  }
+
+  int get _serverNow =>
+      FirebaseService.serverNowMs(_serverOffsetMs);
+
+  Map<String, dynamic> _map(Object? value) {
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return <String, dynamic>{};
+  }
+
+  bool _hasAnswer(Map<String, dynamic> room, int questionIndex, String uid) {
+    final answers = _map(room['answers']);
+    final round = _map(answers[questionIndex.toString()]);
+    return round.containsKey(uid);
+  }
+
+  Future<void> _processRoom(Map<String, dynamic>? room) async {
+    if (room == null || _processingRoom || !mounted) return;
+    _processingRoom = true;
+    try {
+      final status = room['status']?.toString() ?? '';
+      if (status == 'countdown' && _serverNow >= ((room['startAt'] as num?)?.toInt() ?? 0)) {
+        await FirebaseService.tryStartGame(
+          widget.roomCode,
+          serverNow: _serverNow,
+          questionDurationMs: _questionDurationMs,
+        );
+      } else if (status == 'playing') {
+        final questionIndex = (room['currentQuestionIndex'] as num?)?.toInt() ?? 0;
+        final hostUid = room['hostUid']?.toString() ?? '';
+        final guestUid = room['guestUid']?.toString() ?? '';
+        final bothAnswered = _hasAnswer(room, questionIndex, hostUid) &&
+            _hasAnswer(room, questionIndex, guestUid);
+        final deadline = (room['questionDeadline'] as num?)?.toInt() ?? 0;
+        final expired = _serverNow >= deadline;
+
+        if ((bothAnswered || expired) && _lastResolvedAttempt != questionIndex) {
+          _lastResolvedAttempt = questionIndex;
+          try {
+            await FirebaseService.resolveRound(
+              roomCode: widget.roomCode,
+              correctAnswers: _questions.map((question) => question.answer).toList(),
+              serverNow: _serverNow,
+              questionDurationMs: _questionDurationMs,
+            );
+          } catch (_) {
+            // Izinkan ticker mencoba lagi jika sinkronisasi gagal sementara.
+            _lastResolvedAttempt = null;
+            rethrow;
+          }
+        }
+      } else if (status == 'finished' && !_awardStarted) {
+        final winnerUid = room['winnerUid']?.toString() ?? '';
+        final isDraw = winnerUid.isEmpty;
+        final isWinner = !isDraw && winnerUid == _uid;
+        final reward = await FirebaseService.awardMatchXp(
+          uid: _uid,
+          roomCode: widget.roomCode,
+          isWinner: isWinner,
+          isDraw: isDraw,
+        );
+        _awardStarted = true;
+        if (mounted) setState(() => _matchXp = reward);
+      }
+    } catch (error) {
+      debugPrint('Multiplayer sync error: $error');
+    } finally {
+      _processingRoom = false;
+    }
+  }
+
+  int _remainingSeconds(Map<String, dynamic> room, String field) {
+    final deadline = (room[field] as num?)?.toInt() ?? 0;
+    if (deadline <= 0) return 0;
+    return ((deadline - _serverNow) / 1000).ceil().clamp(0, 99).toInt();
+  }
+
+// SINKRONISASI AUDIO COUNTDOWN
+void _syncCountdownAudio(Map<String, dynamic>? room) {
+  if (room == null) return;
+
+  final status = room['status']?.toString() ?? '';
+
+  if (status == 'countdown') {
+    if (!_countdownMusicStarted) {
+      _countdownMusicStarted = true;
+      _startCountdownMusic();
+    }
+
+    final second = _remainingSeconds(room, 'startAt');
+
+    if (second >= 1 &&
+        second <= 3 &&
+        second != _lastCountdownSound) {
+      _lastCountdownSound = second;
+      _playCountdownVoice(second);
+    }
+  } else if (status == 'playing') {
+    if (!_battleStartSoundPlayed) {
+      _battleStartSoundPlayed = true;
+      _playBattleStartSound();
+    }
+  } else {
+    _stopCountdownMusic();
+  }
+}
+
+// BACKSOUND COUNTDOWN
+Future<void> _startCountdownMusic() async {
+  try {
+    await _countdownMusicPlayer.setReleaseMode(ReleaseMode.loop);
+    await _countdownMusicPlayer.setVolume(0.20);
+
+    await _countdownMusicPlayer.play(
+      AssetSource('sounds/countdown_bg.wav'),
+    );
+  } catch (error) {
+    debugPrint('Countdown music error: $error');
+  }
+}
+
+// SUARA TIGA, DUA, SATU
+Future<void> _playCountdownVoice(int second) async {
+  try {
+    await _countdownVoicePlayer.stop();
+
+    await _countdownVoicePlayer.play(
+      AssetSource('sounds/countdown_$second.wav'),
+    );
+  } catch (error) {
+    debugPrint('Countdown voice error: $error');
+  }
+}
+
+// SUARA MULAI
+Future<void> _playBattleStartSound() async {
+  await _stopCountdownMusic();
+
+  try {
+    await _battleStartPlayer.play(
+      AssetSource('sounds/battle_start.wav'),
+    );
+  } catch (error) {
+    debugPrint('Battle start sound error: $error');
+  }
+}
+
+// HENTIKAN BACKSOUND
+Future<void> _stopCountdownMusic() async {
+  if (!_countdownMusicStarted) return;
+
+  _countdownMusicStarted = false;
+
+  try {
+    await _countdownMusicPlayer.stop();
+  } catch (error) {
+    debugPrint('Stop music error: $error');
+  }
+}
+
+  Future<void> _answer(int optionIndex) async {
+    final room = _room;
+    if (room == null) return;
+    final questionIndex = (room['currentQuestionIndex'] as num?)?.toInt() ?? 0;
+    if (_hasAnswer(room, questionIndex, _uid)) return;
+
+    final submitted = await FirebaseService.submitAnswer(
+      roomCode: widget.roomCode,
+      uid: _uid,
+      questionIndex: questionIndex,
+      selectedIndex: optionIndex,
+      serverNow: _serverNow,
+    );
+    if (!submitted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Jawaban tidak terkirim. Ronde mungkin sudah berganti.')),
+      );
+    }
+    _processRoom(_room);
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _ticker?.cancel();
+    _roomSubscription?.cancel();
+    if (_uid.isNotEmpty) {
+      FirebaseService.setPlayerOffline(widget.roomCode, _uid);
+    }
+    unawaited(_countdownVoicePlayer.dispose());
+    unawaited(_countdownMusicPlayer.dispose());
+    unawaited(_battleStartPlayer.dispose());
     super.dispose();
-  }
-
-  void _runStartCountdown() {
-    Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      if (_startCountdown > 1) {
-        setState(() => _startCountdown--);
-      } else {
-        timer.cancel();
-        setState(() => _isGameStarted = true);
-        _startQuestionTimer();
-      }
-    });
-  }
-
-  void _startQuestionTimer() {
-    _timer?.cancel();
-    setState(() => _questionTimer = 10);
-
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      if (_questionTimer > 0) {
-        setState(() => _questionTimer--);
-      } else {
-        _handleTimeOut();
-      }
-    });
-  }
-
-  void _handleTimeOut() {
-    _timer?.cancel();
-    setState(() {
-      _selectedOption = -1;
-      _ropePosition = (_ropePosition + 0.1).clamp(0.0, 1.0);
-    });
-
-    _nextQuestionOrFinish();
-  }
-
-  void _answer(int optionIndex) {
-    _timer?.cancel();
-    final QuestionModel q = _questions[_currentIndex];
-
-    setState(() {
-      _selectedOption = optionIndex;
-      bool isCorrect = optionIndex == q.answer;
-
-      if (isCorrect) {
-        _ropePosition = (_ropePosition - 0.1).clamp(0.0, 1.0);
-      } else {
-        _ropePosition = (_ropePosition + 0.1).clamp(0.0, 1.0);
-      }
-    });
-
-    _nextQuestionOrFinish();
-  }
-
-  void _nextQuestionOrFinish() {
-    Future.delayed(const Duration(milliseconds: 1000), () {
-      if (!mounted) return;
-
-      if (_ropePosition <= 0.0 || _ropePosition >= 1.0) {
-        _finishGame();
-        return;
-      }
-
-      if (_currentIndex < _questions.length - 1) {
-        setState(() {
-          _currentIndex++;
-          _selectedOption = null;
-        });
-        _startQuestionTimer();
-      } else {
-        _finishGame();
-      }
-    });
-  }
-
-  void _finishGame() {
-    _timer?.cancel();
-    bool isWinner = _ropePosition < 0.5;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          isWinner ? 'VICTORY! KAMU MENANG!' : 'DEFEAT! LAWAN MENANG!',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontWeight: FontWeight.bold, color: isWinner ? Colors.green : Colors.red),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(isWinner ? Icons.emoji_events : Icons.sports_kabaddi, size: 70, color: isWinner ? Colors.amber : Colors.red),
-            const SizedBox(height: 12),
-            Text(
-              isWinner
-                  ? 'Luar biasa! Kamu berhasil mengalahkan ${widget.opponentName} di Room ${widget.roomCode}.\n\nBonus XP: +200 XP'
-                  : 'Tetap semangat! ${widget.opponentName} lebih cepat dan tepat kali ini.\n\nBonus XP: +50 XP',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: Colors.black54),
-            ),
-          ],
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor),
-            onPressed: () {
-              Navigator.pop(context);
-              Navigator.pop(context, isWinner ? 200 : 50);
-            },
-            child: const Text('KEMBALI KE HUB', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_isGameStarted) {
+    final room = _room;
+    if (room == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text('Room ${widget.roomCode}')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final status = room['status']?.toString() ?? '';
+    final hostUid = room['hostUid']?.toString() ?? '';
+    final guestUid = room['guestUid']?.toString() ?? '';
+    final isHost = _uid == hostUid;
+    final ownName = isHost
+        ? room['hostName']?.toString() ?? 'Pemain 1'
+        : room['guestName']?.toString() ?? 'Pemain 2';
+    final opponentName = isHost
+        ? room['guestName']?.toString() ?? 'Pemain 2'
+        : room['hostName']?.toString() ?? 'Pemain 1';
+
+    if (status == 'countdown') {
+      final countdown = _remainingSeconds(room, 'startAt');
       return Scaffold(
         backgroundColor: Theme.of(context).primaryColor,
         body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text('PERSIAPAN BATTLE!', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 2)),
+              const Text(
+                'PERSIAPAN BATTLE!',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 2),
+              ),
               const SizedBox(height: 20),
               CircleAvatar(
                 radius: 50,
                 backgroundColor: Colors.amberAccent,
-                child: Text('$_startCountdown', style: TextStyle(fontSize: 48, fontWeight: FontWeight.bold, color: Theme.of(context).primaryColor)),
+                child: Text(
+                  '$countdown',
+                  style: TextStyle(fontSize: 48, fontWeight: FontWeight.bold, color: Theme.of(context).primaryColor),
+                ),
               ),
               const SizedBox(height: 20),
-              Text('Room: ${widget.roomCode} • Tarik Tambang 1v1', style: const TextStyle(color: Colors.white70)),
+              Text('Room: ${widget.roomCode}', style: const TextStyle(color: Colors.white70)),
+              Text('$ownName  vs  $opponentName', style: const TextStyle(color: Colors.white)),
             ],
           ),
         ),
       );
     }
 
-    final QuestionModel q = _questions[_currentIndex];
+    if (status == 'finished') {
+      final winnerUid = room['winnerUid']?.toString() ?? '';
+      final isDraw = winnerUid.isEmpty;
+      final isWinner = !isDraw && winnerUid == _uid;
+      final title = isDraw
+          ? 'PERTANDINGAN SERI'
+          : isWinner
+              ? 'VICTORY! KAMU MENANG!'
+              : 'DEFEAT! LAWAN MENANG!';
+      final description = isDraw
+          ? 'Kedua pemain memperoleh hasil yang sama. Bonus XP: +100.'
+          : isWinner
+              ? 'Luar biasa! Kamu berhasil mengalahkan $opponentName. Bonus XP: +200.'
+              : '$opponentName memenangkan pertandingan kali ini. Bonus XP: +50.';
+      return Scaffold(
+        appBar: AppBar(
+          title: Text('Hasil Room ${widget.roomCode}'),
+          automaticallyImplyLeading: false,
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isDraw ? Icons.handshake_rounded : Icons.emoji_events_rounded,
+                  size: 76,
+                  color: isWinner || isDraw ? Colors.amber : Colors.redAccent,
+                ),
+                const SizedBox(height: 14),
+                Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                Text(description, textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                Text(
+                  _matchXp > 0 ? 'XP tersimpan: +$_matchXp' : 'Menyimpan XP pertandingan...',
+                  style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('KEMBALI KE HUB'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (status != 'playing') {
+      return Scaffold(
+        appBar: AppBar(title: Text('Room ${widget.roomCode}')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.info_outline, size: 48),
+                const SizedBox(height: 12),
+                Text(
+                  status == 'cancelled'
+                      ? 'Room telah dibatalkan oleh host.'
+                      : 'Room tidak tersedia atau pertandingan belum siap.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('KEMBALI'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final questionIndex = (room['currentQuestionIndex'] as num?)?.toInt() ?? 0;
+    if (questionIndex < 0 || questionIndex >= _questions.length) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final question = _questions[questionIndex];
+    final answers = _map(room['answers']);
+    final roundAnswers = _map(answers[questionIndex.toString()]);
+    final ownAnswerEntry = _map(roundAnswers[_uid]);
+    final hasAnswered = roundAnswers.containsKey(_uid);
+    final selectedOption = hasAnswered
+        ? (ownAnswerEntry['selectedIndex'] as num?)?.toInt()
+        : null;
+    final ropePosition = (room['ropePosition'] as num?)?.toDouble() ?? 0.5;
+    final strength = isHost
+        ? ((1 - ropePosition) * 100).round()
+        : (ropePosition * 100).round();
+    final timerSeconds = _remainingSeconds(room, 'questionDeadline');
+    final hostAnswered = roundAnswers.containsKey(hostUid);
+    final guestAnswered = roundAnswers.containsKey(guestUid);
 
     return Scaffold(
       appBar: AppBar(
@@ -2361,7 +3099,7 @@ class _TugOfWarMultiplayerScreenState extends State<TugOfWarMultiplayerScreen> {
               children: [
                 const Icon(Icons.timer, color: Colors.red, size: 18),
                 const SizedBox(width: 4),
-                Text('$_questionTimer s', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                Text('$timerSeconds s', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
               ],
             ),
           ),
@@ -2377,19 +3115,27 @@ class _TugOfWarMultiplayerScreenState extends State<TugOfWarMultiplayerScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        const CircleAvatar(backgroundColor: Colors.blue, radius: 14, child: Icon(Icons.face, size: 16, color: Colors.white)),
-                        const SizedBox(width: 6),
-                        Text(widget.playerName, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
-                      ],
+                    Flexible(
+                      child: Row(
+                        children: [
+                          const CircleAvatar(backgroundColor: Colors.blue, radius: 14, child: Icon(Icons.face, size: 16, color: Colors.white)),
+                          const SizedBox(width: 6),
+                          Flexible(child: Text(room['hostName']?.toString() ?? 'Pemain 1', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue))),
+                          if (hostAnswered) const Icon(Icons.check_circle, color: Colors.green, size: 16),
+                        ],
+                      ),
                     ),
-                    Row(
-                      children: [
-                        Text(widget.opponentName, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
-                        const SizedBox(width: 6),
-                        const CircleAvatar(backgroundColor: Colors.red, radius: 14, child: Icon(Icons.person, size: 16, color: Colors.white)),
-                      ],
+                    const Text('VS', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
+                    Flexible(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (guestAnswered) const Icon(Icons.check_circle, color: Colors.green, size: 16),
+                          Flexible(child: Text(room['guestName']?.toString() ?? 'Pemain 2', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red))),
+                          const SizedBox(width: 6),
+                          const CircleAvatar(backgroundColor: Colors.red, radius: 14, child: Icon(Icons.person, size: 16, color: Colors.white)),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -2400,9 +3146,9 @@ class _TugOfWarMultiplayerScreenState extends State<TugOfWarMultiplayerScreen> {
                     Container(height: 10, width: double.infinity, decoration: BoxDecoration(color: Colors.brown.shade300, borderRadius: BorderRadius.circular(5))),
                     Container(height: 24, width: 3, color: Colors.redAccent),
                     AnimatedAlign(
-                      duration: const Duration(milliseconds: 500),
-                      curve: Curves.easeOutBack,
-                      alignment: Alignment((_ropePosition * 2) - 1, 0),
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeOut,
+                      alignment: Alignment((ropePosition * 2) - 1, 0),
                       child: Container(
                         padding: const EdgeInsets.all(6),
                         decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
@@ -2413,7 +3159,7 @@ class _TugOfWarMultiplayerScreenState extends State<TugOfWarMultiplayerScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Kekuatan Tarikan Kamu: ${((1 - _ropePosition) * 100).toInt()}%',
+                  'Kekuatan Tarikan Kamu: $strength%',
                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.black54),
                 ),
               ],
@@ -2421,11 +3167,11 @@ class _TugOfWarMultiplayerScreenState extends State<TugOfWarMultiplayerScreen> {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.all(20.0),
+              padding: const EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Soal ${_currentIndex + 1} dari ${_questions.length}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
+                  Text('Soal ${questionIndex + 1} dari ${_questions.length}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey)),
                   const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
@@ -2449,41 +3195,53 @@ class _TugOfWarMultiplayerScreenState extends State<TugOfWarMultiplayerScreen> {
                         ),
                         const SizedBox(height: 14),
                         Text(
-                          q.question,
+                          question.question,
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFFA6ADC8), fontFamily: 'monospace', height: 1.5),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 16),
+                  if (hasAnswered)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(12)),
+                      child: Text(
+                        selectedOption == -1
+                            ? 'Waktu habis. Menunggu hasil ronde...'
+                            : 'Jawaban terkirim. Menunggu ${opponentName} menjawab...',
+                        style: TextStyle(color: Colors.blue.shade900, fontWeight: FontWeight.w600),
+                      ),
+                    ),
                   Expanded(
                     child: ListView.builder(
-                      itemCount: q.options.length,
+                      itemCount: question.options.length,
                       itemBuilder: (context, index) {
-                        final optionText = q.options[index];
-                        final isSelected = _selectedOption == index;
-                        final isCorrect = index == q.answer;
-
-                        Color btnColor = Colors.white;
+                        final isSelected = selectedOption == index;
+                        final isCorrect = index == question.answer;
+                        Color buttonColor = Colors.white;
                         Color borderColor = Colors.grey.shade200;
-
-                        if (isSelected) {
-                          btnColor = isCorrect ? Colors.green.shade50 : Colors.red.shade50;
+                        if (hasAnswered && isSelected) {
+                          buttonColor = isCorrect ? Colors.green.shade50 : Colors.red.shade50;
                           borderColor = isCorrect ? Colors.green : Colors.red;
                         }
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           decoration: BoxDecoration(
-                            color: btnColor,
+                            color: buttonColor,
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: borderColor, width: 1.5),
                           ),
                           child: ListTile(
                             contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                            title: Text(optionText, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-                            trailing: isSelected ? Icon(isCorrect ? Icons.check_circle : Icons.cancel, color: isCorrect ? Colors.green : Colors.red) : null,
-                            onTap: _selectedOption == null ? () => _answer(index) : null,
+                            title: Text(question.options[index], style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                            trailing: isSelected
+                                ? Icon(isCorrect ? Icons.check_circle : Icons.cancel, color: isCorrect ? Colors.green : Colors.red)
+                                : null,
+                            onTap: hasAnswered ? null : () => _answer(index),
                           ),
                         );
                       },
@@ -2628,6 +3386,31 @@ class DiscussionScreen extends StatelessWidget {
   }
 }
 
+class _ProgressMetric extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _ProgressMetric({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
+          const SizedBox(height: 4),
+          Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey)),
+        ],
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 10. HALAMAN PROFIL PENGGUNA
 // ---------------------------------------------------------------------------
@@ -2637,6 +3420,10 @@ class ProfileScreen extends StatefulWidget {
   final int userXP;
   final int level;
   final Color themeColor;
+  final String? currentAvatarPath;
+  final int unlockedStageIndex;
+  final int completedStageCount;
+  final int quizCount;
   final Function(String newName) onProfileUpdated;
 
   const ProfileScreen({
@@ -2646,6 +3433,10 @@ class ProfileScreen extends StatefulWidget {
     required this.userXP,
     required this.level,
     required this.themeColor,
+    this.currentAvatarPath,
+    required this.unlockedStageIndex,
+    required this.completedStageCount,
+    required this.quizCount,
     required this.onProfileUpdated,
   });
 
@@ -2672,28 +3463,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
-  void _saveProfileChanges() {
-    String newName = _nameController.text.trim();
-    String newPassword = _passwordController.text.trim();
+  Future<void> _saveProfileChanges() async {
+    final newName = _nameController.text.trim();
+    final newPassword = _passwordController.text;
+    final user = FirebaseService.currentUser;
 
     if (newName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nama tidak boleh kosong!')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nama tidak boleh kosong!')),
+      );
       return;
     }
+    if (user == null) return;
 
-    if (UserDatabase.isEmailRegistered(widget.currentEmail)) {
-      UserDatabase.registerUser(widget.currentEmail, newName, newPassword.isNotEmpty ? newPassword : '123');
+    try {
+      await FirebaseService.updateProfile(user.uid, {'displayName': newName});
+      await user.updateDisplayName(newName);
+
+      if (newPassword.isNotEmpty) {
+        try {
+          await user.updatePassword(newPassword);
+        } on FirebaseAuthException catch (error) {
+          if (!mounted) return;
+          if (error.code == 'requires-recent-login') {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Nama berhasil disimpan. Untuk mengganti password, login ulang lalu coba kembali.'),
+              ),
+            );
+            widget.onProfileUpdated(newName);
+            setState(() => _isEditing = false);
+            return;
+          }
+          rethrow;
+        }
+      }
+
+      widget.onProfileUpdated(newName);
+      if (!mounted) return;
+      setState(() {
+        _isEditing = false;
+        _passwordController.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profil berhasil diperbarui!'), backgroundColor: Colors.green),
+      );
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message ?? 'Gagal memperbarui akun.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menyimpan profil: $error')),
+      );
     }
-
-    widget.onProfileUpdated(newName);
-
-    setState(() {
-      _isEditing = false;
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Profil berhasil diperbarui!'), backgroundColor: Colors.green),
-    );
   }
 
   @override
@@ -2718,7 +3543,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             CircleAvatar(
               radius: 50,
               backgroundColor: widget.themeColor.withValues(alpha: 0.15),
-              child: Icon(Icons.person_rounded, size: 60, color: widget.themeColor),
+              child: widget.currentAvatarPath != null && widget.currentAvatarPath!.isNotEmpty
+                  ? ClipOval(child: Image.asset(widget.currentAvatarPath!, width: 96, height: 96, fit: BoxFit.contain))
+                  : Icon(Icons.person_rounded, size: 60, color: widget.themeColor),
             ),
             const SizedBox(height: 16),
             Text(_nameController.text, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF2D3142))),
@@ -2753,6 +3580,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Progres Pembelajaran', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _ProgressMetric(label: 'BABAK SELESAI', value: '${widget.completedStageCount}/8', color: Colors.green),
+                      _ProgressMetric(label: 'BABAK TERBUKA', value: '${(widget.unlockedStageIndex + 1).clamp(1, 8)}/8', color: widget.themeColor),
+                      _ProgressMetric(label: 'KUIS SELESAI', value: '${widget.quizCount}', color: Colors.orange),
+                    ],
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 28),
             Container(
               padding: const EdgeInsets.all(20),
@@ -2768,17 +3620,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     decoration: InputDecoration(labelText: 'Nama Lengkap', prefixIcon: const Icon(Icons.person_outline), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
                   ),
                   const SizedBox(height: 16),
-                  TextField(
-                    controller: _passwordController,
-                    enabled: _isEditing,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                      labelText: _isEditing ? 'Password Baru (Opsional)' : 'Password',
-                      hintText: _isEditing ? 'Masukkan password baru' : '••••••••',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  if (_isEditing)
+                    TextField(
+                      controller: _passwordController,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: 'Password Baru (Opsional)',
+                        hintText: 'Kosongkan jika tidak ingin mengubah password',
+                        helperText: 'Password dikelola oleh Firebase Authentication, bukan disimpan di profil.',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
                     ),
-                  ),
                   if (_isEditing) ...[
                     const SizedBox(height: 20),
                     SizedBox(
@@ -2803,8 +3656,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 style: OutlinedButton.styleFrom(foregroundColor: Colors.red, side: const BorderSide(color: Colors.redAccent), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
                 icon: const Icon(Icons.logout_rounded),
                 label: const Text('KELUAR / LOGOUT AKUN', style: TextStyle(fontWeight: FontWeight.bold)),
-                onPressed: () {
-                  Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (context) => const AuthLoginScreen()), (route) => false);
+                onPressed: () async {
+                  await FirebaseService.auth.signOut();
+                  if (!context.mounted) return;
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(builder: (context) => const AuthLoginScreen()),
+                    (route) => false,
+                  );
                 },
               ),
             ),

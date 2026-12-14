@@ -1,5 +1,7 @@
 import 'dart:math';
 
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 
@@ -8,7 +10,13 @@ class FirebaseService {
   FirebaseService._();
 
   static final FirebaseAuth auth = FirebaseAuth.instance;
-  static final FirebaseDatabase database = FirebaseDatabase.instance;
+
+  static final FirebaseDatabase database = FirebaseDatabase.instanceFor(
+    app: Firebase.app(),
+    databaseURL:
+        'https://netbattlearena-default-rtdb.asia-southeast1.firebasedatabase.app',
+  );
+
 
   static User? get currentUser => auth.currentUser;
 
@@ -325,8 +333,8 @@ static Future<String> createRoom({
       room['guestName'] = playerName;
       room['guestAvatarPath'] = avatarPath;
       room['status'] = 'countdown';
-      room['startAt'] = now + 4000;
-      room['questionDeadline'] = now + 14000;
+      room['startAt'] = now + 3000;
+      room['questionDeadline'] = now + 13000;
       room['currentQuestionIndex'] = 0;
       room['ropePosition'] = 0.5;
       room['answers'] = <String, dynamic>{};

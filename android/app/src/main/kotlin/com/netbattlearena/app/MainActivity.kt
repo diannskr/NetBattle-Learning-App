@@ -1,4 +1,4 @@
-package com.example.project_1
+package com.netbattlearena.app
 
 import io.flutter.embedding.android.FlutterActivity
 
